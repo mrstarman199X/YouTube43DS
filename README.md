@@ -2,13 +2,13 @@
 
 A native YouTube client for AuroraOS on Nintendo 3DS.
 
-**Status: early development — not yet playable.** This is the AuroraOS-native project, not a web shortcut. It does not modify OFF3DS or EasyRPG-for-AuroraOS.
+**Status: live catalogue/search implemented; playback is integrated but still requires console validation.** This is the AuroraOS-native project, not a web shortcut. It does not modify OFF3DS or EasyRPG-for-AuroraOS.
 
 ## Goals
 
 - Old Nintendo 3DS first; New 3DS enhancements optional.
 - Native dual-screen interface with touch and physical controls.
-- Search and browse videos, then play compatible streams with audio.
+- Live trending feed and video search through the Invidious API.\n- Video thumbnails, titles, channels, view counts and durations.\n- H.264/AAC adaptive-track selection and AuroraOS video-engine playback path.
 - Conservative network, memory and decoding budgets.
 - Local thumbnail cache, history and saved-video library.
 - CI-produced AuroraOS .bin builds so users do not need a compiler.
@@ -23,21 +23,21 @@ Important: the AuroraOS video documentation (dated 2026-11-02) says the decoder 
 
 | Component | Status |
 |---|---|
-| Native dual-screen app shell | Initial scaffold |
+| Native dual-screen app UI | Implemented: feed, search keyboard, thumbnails, selection and playback controls |
 | AuroraOS video API | Present in SDK; hardware validation outstanding |
-| YouTube search and metadata | Not implemented |
-| Stream URL resolution and DASH track selection | Not implemented |
-| Playback integration and UI | Not implemented |
+| Live trending feed and search | Implemented through Invidious API; server availability varies |
+| H.264/AAC adaptive stream selection | Implemented; Old 3DS playback test outstanding |
+| Dual-screen video browsing and playback controls | Implemented; hardware validation outstanding |
 | History and saved videos | Not implemented |
 | Official AuroraOS VideoTest build | Previously compiled; console test still required |\n| YouTube app package | Build workflow now outputs `YouTube.bin` with an embedded Home Menu icon |
 
 ## Build
 
-An AuroraOS C SDK build requires the SDK checkout, devkitARM and Python 3.8+. The YouTube app must be built with video support enabled:
+An AuroraOS C SDK build requires the SDK checkout, devkitARM and Python 3.8+. The YouTube app includes live trending/search requests, thumbnail caching, adaptive-format selection and playback controls. Build it with video support enabled:
 
     python sdk/aurcc.py build app -o YouTube.bin --video\n\nCopy `YouTube.bin` to `SD:/Aurora/Apps/C/YouTube.bin`. AuroraOS displays the app as **YouTube** in its Home Menu. The repository remains named `YouTube43DS`.
 
-The SDK runtime and video engine add about 2 MB. The CI workflow builds both the upstream AuroraOS VideoTest app and the YouTube app with `--video`. Download the `YouTube-AuroraOS-build` artifact from the Actions run. VideoTest is the actual decoder test app; playback still needs to be tested on a console with compatible clips in `/Aurora/Video`.
+The SDK runtime and video engine add about 2 MB. The CI workflow builds both the upstream AuroraOS VideoTest app and the YouTube app with `--video`. Download the `YouTube-AuroraOS-build` artifact from the Actions run. VideoTest remains a separate decoder diagnostic. The YouTube app requests live results from a public Invidious instance; the first available instance is selected at runtime. Video playback is attempted only when the service offers separate H.264 MP4 and AAC MP4 tracks with byte-range metadata. Hardware playback on an Old 3DS still needs to be verified.
 
 ## References
 
@@ -48,4 +48,4 @@ The SDK runtime and video engine add about 2 MB. The CI workflow builds both the
 - FourthTube: https://github.com/erievs/FourthTube — additional 3DS YouTube client reference.
 - Invidious: https://github.com/iv-org/invidious — optional metadata/search fallback; public instances are not assumed reliable.
 
-Respect licenses of all dependencies and adapted code. No Tube-3DS or FourthTube source is copied into this initial scaffold.
+Respect licenses of all dependencies and adapted code. No Tube-3DS or FourthTube source is copied into this app.
