@@ -551,8 +551,12 @@ int main(void) {
   net_on_wait(wait_draw);
   gfx_clear(SCREEN_TOP, 0x101010); gfx_clear(SCREEN_BOTTOM, 0x101010);
   draw_header(SCREEN_TOP, "YouTube");
-  gfx_print(SCREEN_BOTTOM, 12, 64, FONT_REGULAR, 0xFFFFFF, "Loading YouTube trending...");
+  gfx_print(SCREEN_BOTTOM, 12, 64, FONT_REGULAR, 0xFFFFFF, "Loading YouTube...");
   gfx_present();
+  /* Bring up the decoder before Wi-Fi takes over the OS core. On Old 3DS
+   * this avoids asking the SMP mailbox to start the video core after a long
+   * sequence of network requests. Playback retries startup if this fails. */
+  (void)video_engine_start();
   load_list(0);
   while (app_loop()) {
     uint32_t keys = hid_keys_down();
