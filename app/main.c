@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-/* YouTube43DS: AuroraOS-native UI scaffold, not yet a video player. */
+/* YouTube: AuroraOS-native app scaffold, not yet a video player. */
 typedef enum { PAGE_HOME = 0, PAGE_SEARCH, PAGE_LIBRARY, PAGE_SETTINGS, PAGE_COUNT } Page;
 static const char *page_names[PAGE_COUNT] = { "Home", "Search", "Library", "Settings" };
 static Page current_page = PAGE_HOME;
@@ -25,7 +25,7 @@ static void draw(void) {
   gfx_clear(SCREEN_TOP, 0x101010); gfx_clear(SCREEN_BOTTOM, 0x101010);
   switch (current_page) {
     case PAGE_HOME:
-      header(SCREEN_TOP, "YouTube43DS");
+      header(SCREEN_TOP, "YouTube");
       gfx_print(SCREEN_TOP, 12, 55, FONT_TITLE, 0xFFFFFF, "Your videos.");
       gfx_print(SCREEN_TOP, 12, 87, FONT_REGULAR, 0xB8B8B8, "A native YouTube experience for AuroraOS.");
       gfx_round_rect(SCREEN_TOP, 12, 128, 376, 70, 8, 0x202020);
