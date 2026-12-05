@@ -44,9 +44,8 @@ jobs:
           python3 -c "from pathlib import Path; p=Path('../YouTube.bin'); p.write_bytes(p.read_bytes()+Path('../YouTube43DS/YouTube.aic').read_bytes())"
       - name: Assemble SD card package
         run: |
-          mkdir -p package/SD/Aurora/Apps/C/YouTube
+          mkdir -p package/SD/Aurora/Apps/C
           cp YouTube.bin package/SD/Aurora/Apps/C/YouTube.bin
-          cp YouTube43DS/YouTube-data/banner.png package/SD/Aurora/Apps/C/YouTube/banner.png
           cd package && zip -qr ../YouTube-AuroraOS-package.zip SD
       - name: Upload YouTube app and SD package
         uses: actions/upload-artifact@v4
