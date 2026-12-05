@@ -24,16 +24,16 @@ typedef struct {
 
 typedef enum { PAGE_HOME, PAGE_SEARCH, PAGE_PLAYER, PAGE_ERROR } Page;
 static const char *instances[] = {
-  "https://invidious.protokolla.fi",
-  "https://invidious.nerdvpn.de",
   "https://inv.nadeko.net",
-  "https://yt.chocolatemoo53.com"
+  "https://invidious.nerdvpn.de",
+  "https://yt.chocolatemoo53.com",
+  "https://invidious.tiekoetter.com"
 };
 static const int instance_count = sizeof(instances) / sizeof(instances[0]);
 static char api_host[96] = "";
 static VideoItem videos[VIDEO_MAX];
 static int video_count = 0, selected = 0, page = PAGE_HOME;
-static int search_mode = 0, loading = 0, player_ready = 0;
+static int search_mode = 0, loading = 0, player_ready = 0, results_loaded = 0;
 static char search_text[72] = "";
 static char status_text[160] = "Connecting to YouTube...";
 static char error_text[180] = "";
@@ -131,6 +131,7 @@ static void load_list(int search) {
   HttpResponse *r = NULL;
   char path[256], encoded[160];
   loading = 1;
+  results_loaded = 0;
   clear_thumbnails();
   if (!net_connect()) {
     snprintf(error_text, sizeof(error_text), "%s", net_error());
@@ -153,22 +154,9 @@ static void load_list(int search) {
   }
   http_free(r);
   snprintf(status_text, sizeof(status_text), "%d videos loaded", video_count);
+  results_loaded = 1;
   page = search ? PAGE_SEARCH : PAGE_HOME;
   loading = 0;
-  /* Fetch only the visible page's thumbnails; the list remains usable if one fails. */
-  {
-    int i, base = 0;
-    char p[340];
-    for (i = 0; i < PAGE_ROWS && base + i < video_count; ++i) {
-      VideoItem *v = &videos[base + i];
-      snprintf(v->thumb_path, sizeof(v->thumb_path), "%s/thumb_%d.jpg", app_dir(), i);
-      if (v->thumb_url[0] && http_download(v->thumb_url, v->thumb_path, NULL)) {
-        thumb_cache[i] = gfx_image_load(v->thumb_path);
-        v->thumb = thumb_cache[i];
-      }
-      snprintf(p, sizeof(p), ""); /* keep compiler diagnostics quiet */
-    }
-  }
 }
 static int range_end(const char *s) {
   const char *dash = strrchr(s, '-');
@@ -350,7 +338,7 @@ static void watch_selected(void) {
   loading = 0;
 }
 int main(void) {
-  int last_selected = -1;
+  int last_page = -1;
   net_on_wait(wait_draw);
   gfx_clear(SCREEN_TOP, 0x101010); gfx_clear(SCREEN_BOTTOM, 0x101010);
   draw_header(SCREEN_TOP, "YouTube");
@@ -370,14 +358,21 @@ int main(void) {
       continue; /* The decoder owns the top screen while playing. */
     }
     if (page == PAGE_SEARCH) {
-      if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; }
-      if (keys & KEY_X) { if (search_text[0]) load_list(1); }
+      if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; load_list(0); last_page = -1; }
+      if (keys & KEY_X) { if (search_text[0]) { load_list(1); last_page = -1; } }
+      if (results_loaded) {
+        if ((keys & KEY_UP) && selected > 0) --selected;
+        if ((keys & KEY_DOWN) && selected + 1 < video_count) ++selected;
+        if ((keys & KEY_LEFT) && selected >= PAGE_ROWS) selected -= PAGE_ROWS;
+        if ((keys & KEY_RIGHT) && selected + PAGE_ROWS < video_count) selected += PAGE_ROWS;
+        if ((keys & KEY_A) && video_count > 0) watch_selected();
+      }
       keyboard_touch();
-      if (!search_text[0]) {
+      if (!results_loaded) {
         gfx_clear(SCREEN_TOP, 0x101010); draw_header(SCREEN_TOP, "YouTube");
         gfx_print(SCREEN_TOP, 12, 58, FONT_TITLE, 0xFFFFFF, "Search videos");
         gfx_print(SCREEN_TOP, 12, 102, FONT_REGULAR, 0xBBBBBB, "Type on the touchscreen.");
-      } else if (video_count > 0) draw_results();
+      } else draw_results();
       draw_keyboard();
       continue;
     }
@@ -393,7 +388,7 @@ int main(void) {
     if (keys & KEY_LEFT && selected >= PAGE_ROWS) selected -= PAGE_ROWS;
     if (keys & KEY_RIGHT && selected + PAGE_ROWS < video_count) selected += PAGE_ROWS;
     if ((keys & KEY_A) && video_count > 0) watch_selected();
-    if (selected != last_selected) {
+    if ((selected / PAGE_ROWS) != last_page) {
       clear_thumbnails();
       {
         int i, base = (selected / PAGE_ROWS) * PAGE_ROWS;
@@ -405,7 +400,7 @@ int main(void) {
           }
         }
       }
-      last_selected = selected;
+      last_page = selected / PAGE_ROWS;
     }
     draw_results();
   }
