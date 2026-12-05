@@ -13,39 +13,39 @@ A native YouTube client for AuroraOS on Nintendo 3DS.
 - Local thumbnail cache, history and saved-video library.
 - CI-produced AuroraOS .bin builds so users do not need a compiler.
 
-## Platform
+## Platform and playback path
 
-Target the AuroraOS C SDK (AURC app container), installed under SD:/Aurora/Apps/C/. Launch through AuroraOS Home Menu for OS-managed GPU, audio and network services.
+AuroraOS's current C SDK has an experimental native video subsystem: H.264 (8-bit 4:2:0, Main/High) plus AAC in fragmented MP4, with separate video/audio tracks and HTTP Range support. Apps opt in with the SDK build's --video flag. The engine uses other ARM11 cores; Old 3DS has a 240p height limit.
+
+Important: the AuroraOS video documentation (dated 2026-11-02) says the decoder and ARM11 engine had only been built and PC-demux tested; they had not yet played on a console. The provided VideoTest app is intended to validate it. This is the key hardware-validation gate before claiming playback works.
 
 ## Development status
 
 | Component | Status |
 |---|---|
 | Native dual-screen app shell | Initial scaffold |
+| AuroraOS video API | Present in SDK; hardware validation outstanding |
 | YouTube search and metadata | Not implemented |
-| Stream URL resolution | Not implemented |
-| Video/audio decoding | Not implemented |
-| Playback, seeking and A/V sync | Not implemented |
+| Stream URL resolution and DASH track selection | Not implemented |
+| Playback integration and UI | Not implemented |
 | History and saved videos | Not implemented |
 | CI-produced AuroraOS .bin | Not configured |
 
-## Engineering constraint
-
-The public AuroraOS C SDK documents graphics, input, WAV playback, HTTP(S), and a constrained BSD socket API. It does not currently document a video decoder or continuous streaming audio/video output API. A real player therefore needs decoder/output integration compatible with AuroraOS; a standard 3DS homebrew binary cannot simply be dropped into an AuroraOS app.
-
 ## Build
 
-A local build currently requires the AuroraOS SDK's documented devkitARM and Python toolchain. From an AuroraOS source checkout, the SDK build command is:
+An AuroraOS C SDK build requires the SDK checkout, devkitARM and Python 3.8+. The YouTube43DS app must be built with video support enabled:
 
-    python sdk/aurcc.py build app -o YouTube43DS.bin
+    python sdk/aurcc.py build app -o YouTube43DS.bin --video
 
-A prebuilt CI/release workflow is a project goal; no release build is available yet.
+The SDK runtime and video engine add about 2 MB. A prebuilt CI/release workflow is a project goal; no release build is available yet.
 
 ## References
 
+- AuroraOS video design and limitations: https://github.com/TeamAuroraOS/AuroraOS/blob/main/docs/video.md
+- AuroraOS VideoTest: https://github.com/TeamAuroraOS/AuroraOS/tree/main/sdk/examples/videotest
 - AuroraOS C SDK: https://github.com/TeamAuroraOS/AuroraOS/tree/main/sdk
-- Tube-3DS: https://github.com/LoganLieou/Tube-3DS — reference for YouTube InnerTube extraction and 3DS playback architecture.
+- Tube-3DS: https://github.com/LoganLieou/Tube-3DS — reference for YouTube InnerTube extraction and stream selection.
 - FourthTube: https://github.com/erievs/FourthTube — additional 3DS YouTube client reference.
-- Invidious: https://github.com/iv-org/invidious — optional frontend/API ecosystem; public instances are not assumed reliable.
+- Invidious: https://github.com/iv-org/invidious — optional metadata/search fallback; public instances are not assumed reliable.
 
 Respect licenses of all dependencies and adapted code. No Tube-3DS or FourthTube source is copied into this initial scaffold.
