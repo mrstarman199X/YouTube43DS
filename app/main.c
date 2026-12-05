@@ -43,6 +43,7 @@ static int playback_error = 0;
 static char search_text[72] = "";
 static char error_text[180] = "";
 static char profile_name[40] = "Local profile";
+static int profile_editing = 0;
 static VideoTrackUrl video_track, audio_track;
 static char video_url[URL_MAX], audio_url[URL_MAX];
 static int player_paused = 0;
@@ -210,7 +211,8 @@ static void draw_subscriptions(void) {
   gfx_print(SCREEN_BOTTOM, 12, 70, FONT_SMALL, 0xAAAAAA, "%d subscriptions", subscription_count);
   gfx_print(SCREEN_BOTTOM, 12, 100, FONT_REGULAR, 0xDDDDDD, "A  Open channel");
   gfx_print(SCREEN_BOTTOM, 12, 128, FONT_REGULAR, 0xDDDDDD, "X  Unsubscribe");
-  gfx_print(SCREEN_BOTTOM, 12, 176, FONT_SMALL, 0x888888, "B  Back to YouTube");
+  gfx_print(SCREEN_BOTTOM, 12, 164, FONT_SMALL, 0x888888, "Y  Edit profile name");
+  gfx_print(SCREEN_BOTTOM, 12, 190, FONT_SMALL, 0x888888, "B  Back to YouTube");
 }
 
 static int parse_video_list(HttpResponse *r) {
@@ -441,7 +443,7 @@ static void draw_keyboard(void) {
   static const char *rows[] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
   int r, c, x, y;
   gfx_clear(SCREEN_BOTTOM, 0x101010);
-  draw_header(SCREEN_BOTTOM, "Search YouTube");
+  draw_header(SCREEN_BOTTOM, profile_editing ? "Profile name" : "Search YouTube");
   gfx_round_rect(SCREEN_BOTTOM, 8, 38, 304, 30, 5, 0x303030);
   gfx_print(SCREEN_BOTTOM, 15, 46, FONT_REGULAR, 0xFFFFFF, "%.36s", search_text);
   for (r = 0; r < 4; ++r) {
@@ -458,7 +460,7 @@ static void draw_keyboard(void) {
   gfx_round_rect(SCREEN_BOTTOM, 216, 204, 96, 28, 4, 0xB82020);
   gfx_print(SCREEN_BOTTOM, 20, 212, FONT_SMALL, 0xFFFFFF, "SPACE");
   gfx_print(SCREEN_BOTTOM, 124, 212, FONT_SMALL, 0xFFFFFF, "DELETE");
-  gfx_print(SCREEN_BOTTOM, 244, 212, FONT_BOLD, 0xFFFFFF, "SEARCH");
+  gfx_print(SCREEN_BOTTOM, 244, 212, FONT_BOLD, 0xFFFFFF, profile_editing ? "SAVE" : "SEARCH");
 }
 static void draw_player_controls(void) {
   VideoStats st;
@@ -506,6 +508,13 @@ static void keyboard_touch(void) {
     if (x < 100) { size_t n = strlen(search_text); if (n < sizeof(search_text)-2) strcat(search_text, " "); }
     else if (x < 212) { size_t n = strlen(search_text); if (n) search_text[n-1] = 0; }
     else if (search_text[0]) {
+      if (profile_editing) {
+        snprintf(profile_name, sizeof(profile_name), "%.39s", search_text);
+        save_local_account();
+        profile_editing = 0;
+        page = PAGE_SUBSCRIPTIONS;
+        return;
+      }
       gfx_clear(SCREEN_TOP, 0x101010);
       draw_header(SCREEN_TOP, "YouTube");
       gfx_print(SCREEN_TOP, 12, 58, FONT_TITLE, 0xFFFFFF, "Searching YouTube...");
@@ -562,6 +571,13 @@ int main(void) {
     }
     if (page == PAGE_SUBSCRIPTIONS) {
       if (keys & KEY_B) page = PAGE_HOME;
+      if (keys & KEY_Y) {
+        profile_editing = 1;
+        snprintf(search_text, sizeof(search_text), "%.39s", profile_name);
+        page = PAGE_SEARCH;
+        results_loaded = 0;
+        continue;
+      }
       if ((keys & KEY_UP) && subscription_selected > 0) --subscription_selected;
       if ((keys & KEY_DOWN) && subscription_selected + 1 < subscription_count) ++subscription_selected;
       if ((keys & KEY_LEFT) && subscription_selected >= PAGE_ROWS) subscription_selected -= PAGE_ROWS;
@@ -579,6 +595,16 @@ int main(void) {
       continue;
     }
     if (page == PAGE_SEARCH) {
+      if (profile_editing) {
+        if (keys & KEY_B) { profile_editing = 0; page = PAGE_SUBSCRIPTIONS; continue; }
+        keyboard_touch();
+        gfx_clear(SCREEN_TOP, 0x101010);
+        draw_header(SCREEN_TOP, "YouTube");
+        gfx_print(SCREEN_TOP, 12, 58, FONT_TITLE, 0xFFFFFF, "Local profile");
+        gfx_print(SCREEN_TOP, 12, 100, FONT_REGULAR, 0xBBBBBB, "Enter a name for this device profile.");
+        draw_keyboard();
+        continue;
+      }
       if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; load_list(0); }
       if (keys & KEY_X) { if (search_text[0]) { load_list(1); } }
       if (results_loaded) {
