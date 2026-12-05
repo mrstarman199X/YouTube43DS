@@ -29,7 +29,7 @@ Important: the AuroraOS video documentation (dated 2026-11-02) says the decoder 
 | Stream URL resolution and DASH track selection | Not implemented |
 | Playback integration and UI | Not implemented |
 | History and saved videos | Not implemented |
-| CI-produced AuroraOS .bin | Not configured |
+| Video-engine hardware probe | Source added; not built or console-tested |\n| CI-produced AuroraOS .bin | Not configured |
 
 ## Build
 
@@ -37,7 +37,7 @@ An AuroraOS C SDK build requires the SDK checkout, devkitARM and Python 3.8+. Th
 
     python sdk/aurcc.py build app -o YouTube43DS.bin --video
 
-The SDK runtime and video engine add about 2 MB. A prebuilt CI/release workflow is a project goal; no release build is available yet.
+The SDK runtime and video engine add about 2 MB. The repository includes tests/video_engine_probe.c, a small diagnostic app that starts the engine and watches its heartbeat. Build it with the AuroraOS SDK using: \n\n    python sdk/aurcc.py build tests/video_engine_probe.c -o VideoProbe.bin --video\n\nThis is only an engine-startup probe, not a YouTube player or proof that video playback works. No release build is available yet.
 
 ## References
 
