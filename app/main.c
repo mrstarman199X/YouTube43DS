@@ -271,7 +271,7 @@ static void draw_results(void) {
   gfx_print(SCREEN_BOTTOM, 12, 98, FONT_REGULAR, 0xDDDDDD, "UP / DOWN  Select a video");
   gfx_print(SCREEN_BOTTOM, 12, 122, FONT_REGULAR, 0xDDDDDD, "A  Watch selected video");
   gfx_print(SCREEN_BOTTOM, 12, 146, FONT_REGULAR, 0xDDDDDD, "Y  Search   X  Refresh");
-  gfx_print(SCREEN_BOTTOM, 12, 177, FONT_SMALL, 0x888888, "L / R  More results");
+  gfx_print(SCREEN_BOTTOM, 12, 177, FONT_SMALL, 0x888888, "LEFT / RIGHT  More results");
   gfx_rect(SCREEN_BOTTOM, 0, 202, 320, 38, 0x181818);
   gfx_print(SCREEN_BOTTOM, 12, 214, FONT_SMALL, 0xFFFFFF, "HOME                 SEARCH");
   gfx_rect(SCREEN_BOTTOM, search_mode ? 162 : 8, 235, 148, 3, 0xD92727);
@@ -400,7 +400,7 @@ int main(void) {
     }
     if (page == PAGE_ERROR) {
       if (keys & KEY_X) load_list(search_mode);
-      if (keys & KEY_B) { if (!video_count) load_list(0); page = PAGE_HOME; search_mode = 0; }
+      if (keys & KEY_B) { if (!video_count) load_list(0); page = search_mode ? PAGE_SEARCH : PAGE_HOME; }
       draw_error(); continue;
     }
     if (keys & KEY_Y || (hid_touch_down() && hid_touch_y() >= 202 && hid_touch_x() >= 160)) { search_mode = 1; page = PAGE_SEARCH; search_text[0] = 0; results_loaded = 0; }
