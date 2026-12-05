@@ -40,7 +40,7 @@ def main():
     old = Image.open(OLDER).convert("RGBA")
     # Preserve the original artwork's aspect ratio and transparency.
     old.thumbnail((480, 180), RESAMPLE)
-    canvas = Image.new("RGBA", old.size, (0, 0, 0, 0))
+    canvas = Image.new("RGBA", old.size, (255, 255, 255, 255))
     canvas.alpha_composite(old)
     out = ROOT / "YouTube-data"
     out.mkdir(exist_ok=True)
