@@ -34,6 +34,7 @@ static char api_host[96] = "";
 static VideoItem videos[VIDEO_MAX];
 static int video_count = 0, selected = 0, page = PAGE_HOME;
 static int search_mode = 0, loading = 0, player_ready = 0, results_loaded = 0;
+static int playback_error = 0;
 static char search_text[72] = "";
 static char status_text[160] = "Connecting to YouTube...";
 static char error_text[180] = "";
@@ -138,6 +139,7 @@ static void load_list(int search) {
   HttpResponse *r = NULL;
   char path[256], encoded[160];
   loading = 1;
+  playback_error = 0;
   results_loaded = 0;
   clear_thumbnails();
   if (!net_connect()) {
@@ -347,12 +349,18 @@ static void draw_player_controls(void) {
 }
 static void draw_error(void) {
   gfx_clear(SCREEN_TOP, 0x101010); draw_header(SCREEN_TOP, "YouTube");
-  gfx_print(SCREEN_TOP, 12, 58, FONT_TITLE, 0xFFFFFF, "Couldn't load videos");
+  gfx_print(SCREEN_TOP, 12, 58, FONT_TITLE, 0xFFFFFF,
+            playback_error ? "Video playback failed" : "Couldn't load videos");
   gfx_print(SCREEN_TOP, 12, 102, FONT_REGULAR, 0xFF7777, "%.48s", error_text);
-  gfx_clear(SCREEN_BOTTOM, 0x101010); draw_header(SCREEN_BOTTOM, "Connection");
-  gfx_print(SCREEN_BOTTOM, 12, 58, FONT_REGULAR, 0xFFFFFF, "Press X to retry.");
-  gfx_print(SCREEN_BOTTOM, 12, 88, FONT_SMALL, 0xAAAAAA, "A working Wi-Fi connection is required.");
-  gfx_print(SCREEN_BOTTOM, 12, 210, FONT_SMALL, 0xFFFFFF, "B  Back");
+  gfx_clear(SCREEN_BOTTOM, 0x101010);
+  draw_header(SCREEN_BOTTOM, playback_error ? "Playback" : "Connection");
+  if (playback_error) {
+    gfx_print(SCREEN_BOTTOM, 12, 58, FONT_REGULAR, 0xFFFFFF, "A  Try this video again");
+    gfx_print(SCREEN_BOTTOM, 12, 88, FONT_SMALL, 0xAAAAAA, "B  Return to videos");
+  } else {
+    gfx_print(SCREEN_BOTTOM, 12, 58, FONT_REGULAR, 0xFFFFFF, "X  Retry connection");
+    gfx_print(SCREEN_BOTTOM, 12, 88, FONT_SMALL, 0xAAAAAA, "B  Back");
+  }
 }
 static void keyboard_touch(void) {
   static const char *rows[] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
@@ -386,9 +394,10 @@ static void watch_selected(void) {
   snprintf(error_text, sizeof(error_text), "Loading video...");
   loading = 1;
   if (!prepare_playback(videos[selected].id)) {
-    loading = 0; page = PAGE_ERROR;
+    loading = 0; playback_error = 1; page = PAGE_ERROR;
     return;
   }
+  playback_error = 0;
   loading = 0;
 }
 int main(void) {
@@ -414,7 +423,7 @@ int main(void) {
       if (keys & KEY_B) { video_close(); page = search_mode ? PAGE_SEARCH : PAGE_HOME; player_ready = 0; }
       if (player_ready && !video_pump() && video_error()[0]) {
         snprintf(error_text, sizeof(error_text), "Playback stopped: %.130s", video_error());
-        video_close(); player_ready = 0; page = PAGE_ERROR;
+        video_close(); player_ready = 0; playback_error = 1; page = PAGE_ERROR;
         draw_error(); continue;
       }
       draw_player_controls();
@@ -444,8 +453,16 @@ int main(void) {
       continue;
     }
     if (page == PAGE_ERROR) {
-      if (keys & KEY_X) load_list(search_mode);
-      if (keys & KEY_B) { if (!video_count) load_list(0); page = search_mode ? PAGE_SEARCH : PAGE_HOME; }
+      if (playback_error && (keys & KEY_A)) {
+        playback_error = 0;
+        watch_selected();
+      }
+      if (!playback_error && (keys & KEY_X)) load_list(search_mode);
+      if (keys & KEY_B) {
+        playback_error = 0;
+        if (!video_count) load_list(0);
+        page = search_mode ? PAGE_SEARCH : PAGE_HOME;
+      }
       draw_error(); continue;
     }
     if (keys & KEY_Y || (hid_touch_down() && hid_touch_y() >= 202 && hid_touch_x() >= 160)) { search_mode = 1; page = PAGE_SEARCH; search_text[0] = 0; results_loaded = 0; }
