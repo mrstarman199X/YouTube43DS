@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app"
 MODERN = ROOT / "YouTube.webp"
 OLDER = ROOT / "original youtube.webp"
-CREDIT = b"Cracko298\\x00\\x02\\x98"
+CREDIT = b"Cracko298\x00\x02\x98"
 RESAMPLE = getattr(Image, "Resampling", Image).LANCZOS
 
 
@@ -25,13 +25,13 @@ def make_icon():
     for y in range(32):
         row = []
         for x in range(32):
-            r, g, b, a = square.getpixel((x, y))
-            lum = (r * 299 + g * 587 + b * 114) // 1000
-            row.append("#" if a >= 128 and lum >= 128 else ".")
-            value = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+            red, green, blue, alpha = square.getpixel((x, y))
+            lum = (red * 299 + green * 587 + blue * 114) // 1000
+            row.append("#" if alpha >= 128 and lum >= 128 else ".")
+            value = ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3)
             rgb565 += bytes((value & 0xFF, value >> 8))
         rows.append("".join(row))
-    (APP / "YouTube.icon").write_text("\\n".join(rows) + "\\n", encoding="ascii")
+    (APP / "YouTube.icon").write_text("\n".join(rows) + "\n", encoding="ascii")
     (ROOT / "YouTube.aic").write_bytes(
         b"AIC1" + bytes((0, 0, 0, 0)) + bytes(rgb565)
     )
@@ -58,7 +58,7 @@ def make_banner():
     imag = struct.pack("<BhhH", 0, x, y, 256) + texture
     view = struct.pack("<7eHHB", 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 45.0,
                        0x0000, 0x0000, 1)
-    body = tag(b"VIEW", view) + tag(b"NODE", b"\\x00") + tag(b"IMAG", imag)
+    body = tag(b"VIEW", view) + tag(b"NODE", b"\x00") + tag(b"IMAG", imag)
     first = 32
     size = first + len(body)
     header = b"BNR3" + CREDIT + struct.pack("<IHHII", size, 3, 0, first, 0)
