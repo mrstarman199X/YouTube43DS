@@ -42,6 +42,7 @@ static char video_url[URL_MAX], audio_url[URL_MAX];
 static int player_paused = 0;
 static GfxImage *thumb_cache[PAGE_ROWS];
 static int thumb_page_cache = -1;
+static int thumb_next = 0;
 
 static void wait_draw(uint32_t ms) {
   gfx_clear(SCREEN_BOTTOM, 0x101010);
@@ -56,6 +57,7 @@ static void clear_thumbnails(void) {
     thumb_cache[i] = NULL;
   }
   thumb_page_cache = -1;
+  thumb_next = 0;
   for (i = 0; i < VIDEO_MAX; ++i) videos[i].thumb = NULL;
 }
 static int parse_json(HttpResponse *r, Json *j, JsonTok *tokens) {
@@ -165,12 +167,17 @@ static void load_list(int search) {
 }
 static void load_visible_thumbnails(void) {
   int i, base = (selected / PAGE_ROWS) * PAGE_ROWS;
-  if (thumb_page_cache == selected / PAGE_ROWS) return;
-  clear_thumbnails();
-  for (i = 0; i < PAGE_ROWS && base + i < video_count; ++i) {
+  int page_index = selected / PAGE_ROWS;
+  if (thumb_page_cache != page_index) {
+    clear_thumbnails();
+    thumb_page_cache = page_index;
+  }
+  if (thumb_next >= PAGE_ROWS || base + thumb_next >= video_count) return;
+  i = thumb_next++;
+  {
     VideoItem *v = &videos[base + i];
-    /* Cache by video ID, not by visible row. Reopening a page therefore
-     * reuses its thumbnail instead of downloading it again. */
+    /* Load one thumbnail per app-loop pass so a page of images cannot hold
+     * up every other control and screen update at once. */
     snprintf(v->thumb_path, sizeof(v->thumb_path), "%s/thumb_%.23s.jpg", app_dir(), v->id);
     {
       FILE *cached = fopen(v->thumb_path, "rb");
@@ -186,7 +193,6 @@ static void load_visible_thumbnails(void) {
       v->thumb = thumb_cache[i];
     }
   }
-  thumb_page_cache = selected / PAGE_ROWS;
 }
 static int range_end(const char *s) {
   const char *dash = strrchr(s, '-');
@@ -441,7 +447,7 @@ int main(void) {
         gfx_print(SCREEN_TOP, 12, 102, FONT_REGULAR, 0xBBBBBB, "Type on the touchscreen.");
       } else draw_results();
       draw_keyboard();
-      if (results_loaded && thumb_page_cache != selected / PAGE_ROWS) {
+      if (results_loaded && thumb_next < PAGE_ROWS) {
         gfx_present();
         load_visible_thumbnails();
       }
