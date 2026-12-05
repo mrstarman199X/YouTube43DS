@@ -1,0 +1,49 @@
+name: AuroraOS test builds
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build AuroraOS apps
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+    steps:
+      - name: Install Python if missing
+        run: |
+          if ! command -v python3 >/dev/null 2>&1; then
+            pacman -Sy --noconfirm python
+          fi
+      - name: Check out YouTube43DS
+        uses: actions/checkout@v4
+        with:
+          path: YouTube43DS
+      - name: Check out AuroraOS SDK
+        uses: actions/checkout@v4
+        with:
+          repository: TeamAuroraOS/AuroraOS
+          ref: main
+          path: AuroraOS
+      - name: Build official VideoTest
+        working-directory: AuroraOS
+        run: |
+          python3 sdk/aurcc.py build sdk/examples/videotest -o ../VideoTest.bin --video
+      - name: Build YouTube43DS shell
+        working-directory: AuroraOS
+        run: |
+          python3 sdk/aurcc.py build ../YouTube43DS/app/main.c -o ../YouTube43DS.bin --video
+      - name: Upload test binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: YouTube43DS-AuroraOS-test-builds
+          path: |
+            VideoTest.bin
+            YouTube43DS.bin
+          if-no-files-found: error
+          retention-days: 30
