@@ -29,13 +29,13 @@ Important: the AuroraOS video documentation (dated 2026-11-02) says the decoder 
 | Stream URL resolution and DASH track selection | Not implemented |
 | Playback integration and UI | Not implemented |
 | History and saved videos | Not implemented |
-| Official AuroraOS VideoTest build | Compiled successfully; console test still required |\n| CI-produced AuroraOS .bin | Available as a GitHub Actions artifact |
+| Official AuroraOS VideoTest build | Previously compiled; console test still required |\n| YouTube app package | Build workflow now outputs `YouTube.bin` with an embedded Home Menu icon |
 
 ## Build
 
 An AuroraOS C SDK build requires the SDK checkout, devkitARM and Python 3.8+. The YouTube app must be built with video support enabled:
 
-    python sdk/aurcc.py build app -o YouTube.bin --video
+    python sdk/aurcc.py build app -o YouTube.bin --video\n\nCopy `YouTube.bin` to `SD:/Aurora/Apps/C/YouTube.bin`. AuroraOS displays the app as **YouTube** in its Home Menu. The repository remains named `YouTube43DS`.
 
 The SDK runtime and video engine add about 2 MB. The CI workflow builds both the upstream AuroraOS VideoTest app and the YouTube app with `--video`. Download the `YouTube-AuroraOS-build` artifact from the Actions run. VideoTest is the actual decoder test app; playback still needs to be tested on a console with compatible clips in `/Aurora/Video`.
 
