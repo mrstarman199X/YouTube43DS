@@ -31,15 +31,27 @@ jobs:
         run: |
           python3 --version
           arm-none-eabi-gcc --version
+      - name: Prepare supplied YouTube artwork
+        run: |
+          python3 -m pip install --user Pillow
+          python3 YouTube43DS/ci/prepare_assets.py
       - name: Build YouTube app
         working-directory: AuroraOS
         run: |
           python3 sdk/aurcc.py build ../YouTube43DS/app -o ../YouTube.bin --video
-      - name: Upload YouTube app
+          python3 -c "from pathlib import Path; p=Path('../YouTube.bin'); p.write_bytes(p.read_bytes()+Path('../YouTube43DS/YouTube.aic').read_bytes())"
+      - name: Assemble SD card package
+        run: |
+          mkdir -p package/SD/Aurora/Apps/C/YouTube
+          cp YouTube.bin package/SD/Aurora/Apps/C/YouTube.bin
+          cp YouTube43DS/YouTube-data/banner.png package/SD/Aurora/Apps/C/YouTube/banner.png
+          cd package && zip -qr ../YouTube-AuroraOS-package.zip SD
+      - name: Upload YouTube app and SD package
         uses: actions/upload-artifact@v4
         with:
           name: YouTube-AuroraOS-build
           path: |
             YouTube.bin
+            YouTube-AuroraOS-package.zip
           if-no-files-found: error
           retention-days: 30
