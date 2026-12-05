@@ -12,9 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app"
 MODERN = ROOT / "YouTube.webp"
 OLDER = ROOT / "original youtube.webp"
+RESAMPLE = getattr(Image, "Resampling", Image).LANCZOS
 
 def fit_square(image, size):
-    return ImageOps.fit(image.convert("RGBA"), (size, size), method=Image.Resampling.LANCZOS,
+    return ImageOps.fit(image.convert("RGBA"), (size, size), method=RESAMPLE,
                         centering=(0.5, 0.5))
 
 def main():
@@ -38,7 +39,7 @@ def main():
 
     old = Image.open(OLDER).convert("RGBA")
     # Preserve the original artwork's aspect ratio and transparency.
-    old.thumbnail((480, 180), Image.Resampling.LANCZOS)
+    old.thumbnail((480, 180), RESAMPLE)
     canvas = Image.new("RGBA", old.size, (0, 0, 0, 0))
     canvas.alpha_composite(old)
     out = ROOT / "YouTube-data"
