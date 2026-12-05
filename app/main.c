@@ -158,6 +158,21 @@ static void load_list(int search) {
   page = search ? PAGE_SEARCH : PAGE_HOME;
   loading = 0;
 }
+static void load_visible_thumbnails(void) {
+  static int thumb_page = -1;
+  int i, base = (selected / PAGE_ROWS) * PAGE_ROWS;
+  if (thumb_page == selected / PAGE_ROWS && thumb_cache[0]) return;
+  clear_thumbnails();
+  for (i = 0; i < PAGE_ROWS && base + i < video_count; ++i) {
+    VideoItem *v = &videos[base + i];
+    snprintf(v->thumb_path, sizeof(v->thumb_path), "%s/thumb_%d.jpg", app_dir(), i);
+    if (v->thumb_url[0] && http_download(v->thumb_url, v->thumb_path, NULL)) {
+      thumb_cache[i] = gfx_image_load(v->thumb_path);
+      v->thumb = thumb_cache[i];
+    }
+  }
+  thumb_page = selected / PAGE_ROWS;
+}
 static int range_end(const char *s) {
   const char *dash = strrchr(s, '-');
   if (!dash || !dash[1]) return -1;
@@ -338,7 +353,7 @@ static void watch_selected(void) {
   loading = 0;
 }
 int main(void) {
-  int last_page = -1;
+
   net_on_wait(wait_draw);
   gfx_clear(SCREEN_TOP, 0x101010); gfx_clear(SCREEN_BOTTOM, 0x101010);
   draw_header(SCREEN_TOP, "YouTube");
@@ -358,8 +373,9 @@ int main(void) {
       continue; /* The decoder owns the top screen while playing. */
     }
     if (page == PAGE_SEARCH) {
-      if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; load_list(0); last_page = -1; }
-      if (keys & KEY_X) { if (search_text[0]) { load_list(1); last_page = -1; } }
+      if (results_loaded) load_visible_thumbnails();
+      if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; load_list(0); }
+      if (keys & KEY_X) { if (search_text[0]) { load_list(1); } }
       if (results_loaded) {
         if ((keys & KEY_UP) && selected > 0) --selected;
         if ((keys & KEY_DOWN) && selected + 1 < video_count) ++selected;
@@ -388,20 +404,7 @@ int main(void) {
     if (keys & KEY_LEFT && selected >= PAGE_ROWS) selected -= PAGE_ROWS;
     if (keys & KEY_RIGHT && selected + PAGE_ROWS < video_count) selected += PAGE_ROWS;
     if ((keys & KEY_A) && video_count > 0) watch_selected();
-    if ((selected / PAGE_ROWS) != last_page) {
-      clear_thumbnails();
-      {
-        int i, base = (selected / PAGE_ROWS) * PAGE_ROWS;
-        for (i = 0; i < PAGE_ROWS && base + i < video_count; ++i) {
-          VideoItem *v = &videos[base + i];
-          snprintf(v->thumb_path, sizeof(v->thumb_path), "%s/thumb_%d.jpg", app_dir(), i);
-          if (v->thumb_url[0] && http_download(v->thumb_url, v->thumb_path, NULL)) {
-            thumb_cache[i] = gfx_image_load(v->thumb_path); v->thumb = thumb_cache[i];
-          }
-        }
-      }
-      last_page = selected / PAGE_ROWS;
-    }
+    if (results_loaded) load_visible_thumbnails();
     draw_results();
   }
   if (player_ready) video_close();
