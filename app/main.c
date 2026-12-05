@@ -2,66 +2,415 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
-/* YouTube: AuroraOS-native app scaffold, not yet a video player. */
-typedef enum { PAGE_HOME = 0, PAGE_SEARCH, PAGE_LIBRARY, PAGE_SETTINGS, PAGE_COUNT } Page;
-static const char *page_names[PAGE_COUNT] = { "Home", "Search", "Library", "Settings" };
-static Page current_page = PAGE_HOME;
-static void header(Screen s, const char *name) {
-  gfx_rect(s, 0, 0, gfx_width(s), 34, 0x181818);
-  gfx_print(s, 10, 7, FONT_BOLD, 0xFFFFFF, "%s", name);
-  gfx_rect(s, 0, 34, gfx_width(s), 2, 0xD92727);
+/*
+ * YouTube for AuroraOS.
+ * Live catalogue/search/playback are provided through the Invidious API.
+ * The playback path deliberately selects separate H.264/MP4 and AAC/MP4
+ * adaptive tracks, which are the formats AuroraOS's video engine accepts.
+ */
+#define VIDEO_MAX 30
+#define PAGE_ROWS 3
+#define JSON_TOKENS 8192
+#define URL_MAX 8192
+
+typedef struct {
+  char id[24], title[192], author[96], views[48], duration[24];
+  char thumb_url[1024], thumb_path[300];
+  GfxImage *thumb;
+} VideoItem;
+
+typedef enum { PAGE_HOME, PAGE_SEARCH, PAGE_PLAYER, PAGE_ERROR } Page;
+static const char *instances[] = {
+  "https://invidious.protokolla.fi",
+  "https://invidious.nerdvpn.de",
+  "https://inv.nadeko.net",
+  "https://yt.chocolatemoo53.com"
+};
+static const int instance_count = sizeof(instances) / sizeof(instances[0]);
+static char api_host[96] = "";
+static VideoItem videos[VIDEO_MAX];
+static int video_count = 0, selected = 0, page = PAGE_HOME;
+static int search_mode = 0, loading = 0, player_ready = 0;
+static char search_text[72] = "";
+static char status_text[160] = "Connecting to YouTube...";
+static char error_text[180] = "";
+static VideoTrackUrl video_track, audio_track;
+static char video_url[URL_MAX], audio_url[URL_MAX];
+static int player_paused = 0;
+static GfxImage *thumb_cache[PAGE_ROWS];
+
+static void wait_draw(uint32_t ms) {
+  gfx_clear(SCREEN_BOTTOM, 0x101010);
+  gfx_print(SCREEN_BOTTOM, 12, 72, FONT_BOLD, 0xFFFFFF, "Connecting...");
+  gfx_print(SCREEN_BOTTOM, 12, 100, FONT_SMALL, 0xA0A0A0, "Waiting for Wi-Fi  %lus", (unsigned long)(ms / 1000));
+  gfx_present();
 }
-static void nav(void) {
-  const int x[4] = { 4, 82, 160, 238 }; int i;
-  gfx_rect(SCREEN_BOTTOM, 0, 198, 320, 42, 0x151515);
-  for (i = 0; i < PAGE_COUNT; ++i) {
-    uint32_t c = (i == (int)current_page) ? 0xFFFFFF : 0x888888;
-    if (i == (int)current_page) gfx_round_rect(SCREEN_BOTTOM, x[i], 203, 74, 32, 5, 0x303030);
-    gfx_print(SCREEN_BOTTOM, x[i] + 6, 213, FONT_SMALL, c, "%s", page_names[i]);
+static void clear_thumbnails(void) {
+  int i;
+  for (i = 0; i < PAGE_ROWS; ++i) {
+    if (thumb_cache[i]) gfx_image_free(thumb_cache[i]);
+    thumb_cache[i] = NULL;
   }
 }
-static void draw(void) {
-  gfx_clear(SCREEN_TOP, 0x101010); gfx_clear(SCREEN_BOTTOM, 0x101010);
-  switch (current_page) {
-    case PAGE_HOME:
-      header(SCREEN_TOP, "YouTube");
-      gfx_print(SCREEN_TOP, 12, 55, FONT_TITLE, 0xFFFFFF, "Your videos.");
-      gfx_print(SCREEN_TOP, 12, 87, FONT_REGULAR, 0xB8B8B8, "A native YouTube experience for AuroraOS.");
-      gfx_round_rect(SCREEN_TOP, 12, 128, 376, 70, 8, 0x202020);
-      gfx_print(SCREEN_TOP, 24, 144, FONT_BOLD, 0xFFFFFF, "Feed integration is not built yet");
-      gfx_print(SCREEN_TOP, 24, 169, FONT_SMALL, 0xA0A0A0, "Search and playback are next milestones.");
-      header(SCREEN_BOTTOM, "Browse"); gfx_print(SCREEN_BOTTOM, 12, 58, FONT_REGULAR, 0xFFFFFF, "Choose a section below."); break;
-    case PAGE_SEARCH:
-      header(SCREEN_TOP, "Search YouTube"); gfx_print(SCREEN_TOP, 12, 55, FONT_TITLE, 0xFFFFFF, "Search");
-      gfx_round_rect(SCREEN_TOP, 12, 98, 376, 48, 7, 0x242424);
-      gfx_print(SCREEN_TOP, 24, 114, FONT_REGULAR, 0xA0A0A0, "Search input not connected yet");
-      header(SCREEN_BOTTOM, "Search"); gfx_print(SCREEN_BOTTOM, 12, 58, FONT_SMALL, 0xFFFFFF, "No network requests in this scaffold."); break;
-    case PAGE_LIBRARY:
-      header(SCREEN_TOP, "Your Library"); gfx_print(SCREEN_TOP, 12, 55, FONT_TITLE, 0xFFFFFF, "Library");
-      gfx_print(SCREEN_TOP, 12, 100, FONT_REGULAR, 0xA0A0A0, "History and saved videos will live here.");
-      header(SCREEN_BOTTOM, "Library"); gfx_print(SCREEN_BOTTOM, 12, 58, FONT_SMALL, 0xFFFFFF, "No local library yet."); break;
-    case PAGE_SETTINGS:
-      header(SCREEN_TOP, "Settings"); gfx_print(SCREEN_TOP, 12, 55, FONT_TITLE, 0xFFFFFF, "Playback target");
-      gfx_print(SCREEN_TOP, 12, 96, FONT_REGULAR, 0xFFFFFF, "Old Nintendo 3DS first");
-      gfx_print(SCREEN_TOP, 12, 124, FONT_SMALL, 0xA0A0A0, "Conservative quality and memory use.");
-      header(SCREEN_BOTTOM, "Settings"); gfx_print(SCREEN_BOTTOM, 12, 58, FONT_SMALL, 0xFFFFFF, "Quality settings follow decoder testing."); break;
-    default: current_page = PAGE_HOME; break;
-  }
-  nav(); gfx_print(SCREEN_BOTTOM, 6, 184, FONT_MONO, 0x777777, "EARLY DEVELOPMENT");
+static int parse_json(HttpResponse *r, Json *j, JsonTok *tokens) {
+  if (!r || r->status != 200 || !r->body) return 0;
+  return json_parse(j, r->body, (uint32_t)r->length, tokens, JSON_TOKENS);
 }
-static void touch_nav(void) {
-  int x; if (!hid_touch_down() || hid_touch_y() < 198) return; x = hid_touch_x();
-  if (x < 80) current_page = PAGE_HOME; else if (x < 160) current_page = PAGE_SEARCH;
-  else if (x < 240) current_page = PAGE_LIBRARY; else current_page = PAGE_SETTINGS;
+static void token_text(const Json *j, int obj, const char *key, char *out, uint32_t cap) {
+  int t = json_get(j, obj, key);
+  if (t >= 0) json_text(j, t, out, cap);
+  else if (cap) out[0] = 0;
+}
+static int api_request(const char *path, HttpResponse **out) {
+  int i, start = 0;
+  char url[1200];
+  *out = NULL;
+  for (i = 0; i < instance_count; ++i) {
+    if (api_host[0] && strcmp(api_host, instances[i]) == 0) { start = i; break; }
+  }
+  for (i = 0; i < instance_count; ++i) {
+    int n = (start + i) % instance_count;
+    snprintf(url, sizeof(url), "%s%s", instances[n], path);
+    *out = http_get(url);
+    if (*out && (*out)->status == 200 && (*out)->body && (*out)->length > 2) {
+      strncpy(api_host, instances[n], sizeof(api_host) - 1);
+      api_host[sizeof(api_host) - 1] = 0;
+      return 1;
+    }
+    if (*out) { http_free(*out); *out = NULL; }
+  }
+  return 0;
+}
+static int parse_video_list(HttpResponse *r) {
+  Json j;
+  JsonTok *tok = (JsonTok *)malloc(sizeof(JsonTok) * JSON_TOKENS);
+  int root, i, n;
+  if (!tok) return 0;
+  if (!parse_json(r, &j, tok)) { free(tok); return 0; }
+  root = 0;
+  if (tok[root].type != JSON_ARR) { free(tok); return 0; }
+  n = (int)json_count(&j, root);
+  if (n > VIDEO_MAX) n = VIDEO_MAX;
+  video_count = 0;
+  for (i = 0; i < n; ++i) {
+    int item = json_at(&j, root, (uint32_t)i);
+    int th, thumb;
+    VideoItem *v = &videos[video_count];
+    char tmp[64];
+    memset(v, 0, sizeof(*v));
+    token_text(&j, item, "type", tmp, sizeof(tmp));
+    if (tmp[0] && strcmp(tmp, "video") != 0 && strcmp(tmp, "shortVideo") != 0) continue;
+    token_text(&j, item, "videoId", v->id, sizeof(v->id));
+    token_text(&j, item, "title", v->title, sizeof(v->title));
+    token_text(&j, item, "author", v->author, sizeof(v->author));
+    token_text(&j, item, "viewCountText", v->views, sizeof(v->views));
+    if (!v->views[0]) {
+      int vc = json_get(&j, item, "viewCount");
+      if (vc >= 0) snprintf(v->views, sizeof(v->views), "%d views", json_int(&j, vc, 0));
+    }
+    token_text(&j, item, "lengthSeconds", v->duration, sizeof(v->duration));
+    if (v->duration[0]) {
+      int sec = atoi(v->duration);
+      snprintf(tmp, sizeof(tmp), "%d:%02d", sec / 60, sec % 60);
+      strncpy(v->duration, tmp, sizeof(v->duration) - 1);
+    }
+    th = json_get(&j, item, "videoThumbnails");
+    thumb = json_at(&j, th, 0);
+    if (thumb >= 0) token_text(&j, thumb, "url", v->thumb_url, sizeof(v->thumb_url));
+    if (!v->id[0] || !v->title[0]) continue;
+    ++video_count;
+  }
+  free(tok);
+  selected = 0;
+  return video_count;
+}
+static void load_list(int search) {
+  HttpResponse *r = NULL;
+  char path[256], encoded[160];
+  loading = 1;
+  clear_thumbnails();
+  if (!net_connect()) {
+    snprintf(error_text, sizeof(error_text), "%s", net_error());
+    loading = 0; page = PAGE_ERROR; return;
+  }
+  if (search) {
+    http_url_encode(encoded, sizeof(encoded), search_text);
+    snprintf(path, sizeof(path), "/api/v1/search?q=%s&type=video&sort_by=relevance&region=US", encoded);
+  } else {
+    snprintf(path, sizeof(path), "/api/v1/trending?region=US&type=default");
+  }
+  snprintf(status_text, sizeof(status_text), "Fetching videos...");
+  if (!api_request(path, &r)) {
+    snprintf(error_text, sizeof(error_text), "No Invidious server answered. Check Wi-Fi and try again.");
+    loading = 0; page = PAGE_ERROR; return;
+  }
+  if (!parse_video_list(r)) {
+    snprintf(error_text, sizeof(error_text), "The video service returned no usable results.");
+    http_free(r); loading = 0; page = PAGE_ERROR; return;
+  }
+  http_free(r);
+  snprintf(status_text, sizeof(status_text), "%d videos loaded", video_count);
+  page = search ? PAGE_SEARCH : PAGE_HOME;
+  loading = 0;
+  /* Fetch only the visible page's thumbnails; the list remains usable if one fails. */
+  {
+    int i, base = 0;
+    char p[340];
+    for (i = 0; i < PAGE_ROWS && base + i < video_count; ++i) {
+      VideoItem *v = &videos[base + i];
+      snprintf(v->thumb_path, sizeof(v->thumb_path), "%s/thumb_%d.jpg", app_dir(), i);
+      if (v->thumb_url[0] && http_download(v->thumb_url, v->thumb_path, NULL)) {
+        thumb_cache[i] = gfx_image_load(v->thumb_path);
+        v->thumb = thumb_cache[i];
+      }
+      snprintf(p, sizeof(p), ""); /* keep compiler diagnostics quiet */
+    }
+  }
+}
+static int range_end(const char *s) {
+  const char *dash = strrchr(s, '-');
+  if (!dash || !dash[1]) return -1;
+  return atoi(dash + 1);
+}
+static int prepare_playback(const char *id) {
+  HttpResponse *r = NULL;
+  Json j;
+  JsonTok *tok = (JsonTok *)malloc(sizeof(JsonTok) * JSON_TOKENS);
+  int formats, i, n, best_video = -1, best_audio = -1, best_h = 0, best_ab = 0;
+  if (!tok) return 0;
+  {
+    char path[128];
+    snprintf(path, sizeof(path), "/api/v1/videos/%s?region=US", id);
+    if (!api_request(path, &r)) { free(tok); snprintf(error_text, sizeof(error_text), "Could not load video details."); return 0; }
+  }
+  if (!parse_json(r, &j, tok)) { http_free(r); free(tok); snprintf(error_text, sizeof(error_text), "Invalid video information."); return 0; }
+  formats = json_get(&j, 0, "adaptiveFormats");
+  n = (int)json_count(&j, formats);
+  for (i = 0; i < n; ++i) {
+    int f = json_at(&j, formats, (uint32_t)i);
+    char type[160], resolution[32], index[48];
+    int h, bitrate;
+    token_text(&j, f, "type", type, sizeof(type));
+    token_text(&j, f, "resolution", resolution, sizeof(resolution));
+    token_text(&j, f, "index", index, sizeof(index));
+    h = atoi(resolution);
+    if (!h) {
+      char q[32]; token_text(&j, f, "qualityLabel", q, sizeof(q)); h = atoi(q);
+    }
+    if (strstr(type, "video/mp4") && strstr(type, "avc1") && h <= video_height_limit() && h > best_h && range_end(index) >= 0) {
+      best_h = h; best_video = f;
+    }
+    bitrate = json_int(&j, json_get(&j, f, "bitrate"), 0);
+    if (strstr(type, "audio/mp4") && strstr(type, "mp4a") && bitrate > best_ab && range_end(index) >= 0) {
+      best_ab = bitrate; best_audio = f;
+    }
+  }
+  if (best_video < 0 || best_audio < 0) {
+    snprintf(error_text, sizeof(error_text), "No compatible H.264 + AAC stream was offered for this video.");
+    http_free(r); free(tok); return 0;
+  }
+  {
+    int f;
+    char tmp[48];
+    f = best_video;
+    token_text(&j, f, "url", video_url, sizeof(video_url));
+    token_text(&j, f, "index", tmp, sizeof(tmp));
+    video_track.url = video_url; video_track.headers = NULL;
+    video_track.index_end = (uint32_t)range_end(tmp);
+    token_text(&j, f, "clen", tmp, sizeof(tmp));
+    video_track.size = strtoull(tmp, NULL, 10);
+    f = best_audio;
+    token_text(&j, f, "url", audio_url, sizeof(audio_url));
+    token_text(&j, f, "index", tmp, sizeof(tmp));
+    audio_track.url = audio_url; audio_track.headers = NULL;
+    audio_track.index_end = (uint32_t)range_end(tmp);
+    token_text(&j, f, "clen", tmp, sizeof(tmp));
+    audio_track.size = strtoull(tmp, NULL, 10);
+  }
+  http_free(r); free(tok);
+  if (!video_engine_running() && !video_engine_start()) {
+    snprintf(error_text, sizeof(error_text), "Video engine: %.130s", video_error()); return 0;
+  }
+  if (!video_open_urls(&video_track, &audio_track)) {
+    snprintf(error_text, sizeof(error_text), "Stream could not start: %.130s", video_error()); return 0;
+  }
+  player_paused = 0; player_ready = 1; page = PAGE_PLAYER;
+  return 1;
+}
+static void draw_header(Screen s, const char *name) {
+  gfx_rect(s, 0, 0, gfx_width(s), 30, 0x181818);
+  gfx_print(s, 10, 6, FONT_BOLD, 0xFFFFFF, "%s", name);
+  gfx_rect(s, 0, 30, gfx_width(s), 2, 0xD92727);
+}
+static void draw_results(void) {
+  int i, base = (selected / PAGE_ROWS) * PAGE_ROWS;
+  gfx_clear(SCREEN_TOP, 0x101010);
+  draw_header(SCREEN_TOP, search_mode ? "YouTube  /  Search results" : "YouTube  /  Trending");
+  for (i = 0; i < PAGE_ROWS && base + i < video_count; ++i) {
+    int idx = base + i, y = 38 + i * 66;
+    VideoItem *v = &videos[idx];
+    if (idx == selected) gfx_round_rect(SCREEN_TOP, 5, y, 390, 62, 5, 0x303030);
+    if (v->thumb) gfx_image_scaled(SCREEN_TOP, v->thumb, 10, y + 3, 96, 54);
+    else gfx_round_rect(SCREEN_TOP, 10, y + 3, 96, 54, 4, 0x282828);
+    gfx_print(SCREEN_TOP, 116, y + 5, FONT_BOLD, 0xFFFFFF, "%.40s", v->title);
+    gfx_print(SCREEN_TOP, 116, y + 27, FONT_SMALL, 0xBBBBBB, "%.34s", v->author);
+    gfx_print(SCREEN_TOP, 116, y + 44, FONT_SMALL, 0x888888, "%.30s  %s", v->views, v->duration);
+  }
+  gfx_clear(SCREEN_BOTTOM, 0x101010);
+  draw_header(SCREEN_BOTTOM, "Browse videos");
+  gfx_round_rect(SCREEN_BOTTOM, 8, 42, 304, 40, 6, 0x242424);
+  gfx_print(SCREEN_BOTTOM, 18, 53, FONT_BOLD, 0xFFFFFF, "%s", search_mode ? "Search results" : "Trending videos");
+  gfx_print(SCREEN_BOTTOM, 12, 98, FONT_REGULAR, 0xDDDDDD, "UP / DOWN  Select a video");
+  gfx_print(SCREEN_BOTTOM, 12, 122, FONT_REGULAR, 0xDDDDDD, "A  Watch selected video");
+  gfx_print(SCREEN_BOTTOM, 12, 146, FONT_REGULAR, 0xDDDDDD, "Y  Search   X  Refresh");
+  gfx_print(SCREEN_BOTTOM, 12, 177, FONT_SMALL, 0x888888, "L / R  More results");
+  gfx_rect(SCREEN_BOTTOM, 0, 202, 320, 38, 0x181818);
+  gfx_print(SCREEN_BOTTOM, 12, 214, FONT_SMALL, 0xFFFFFF, "HOME                 SEARCH");
+  gfx_rect(SCREEN_BOTTOM, search_mode ? 162 : 8, 235, 148, 3, 0xD92727);
+  gfx_print(SCREEN_BOTTOM, 10, 187, FONT_MONO, 0x777777, "Wi-Fi: %s", api_host[0] ? "connected" : "ready");
+}
+static void draw_keyboard(void) {
+  static const char *rows[] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
+  int r, c, x, y;
+  gfx_clear(SCREEN_BOTTOM, 0x101010);
+  draw_header(SCREEN_BOTTOM, "Search YouTube");
+  gfx_round_rect(SCREEN_BOTTOM, 8, 38, 304, 30, 5, 0x303030);
+  gfx_print(SCREEN_BOTTOM, 15, 46, FONT_REGULAR, 0xFFFFFF, "%.36s", search_text);
+  for (r = 0; r < 4; ++r) {
+    int len = (int)strlen(rows[r]), keyw = r == 3 ? 39 : 29;
+    int total = len * keyw + (len - 1) * 2;
+    x = (320 - total) / 2; y = 76 + r * 31;
+    for (c = 0; c < len; ++c) {
+      gfx_round_rect(SCREEN_BOTTOM, x + c * (keyw + 2), y, keyw, 26, 3, 0x292929);
+      gfx_print(SCREEN_BOTTOM, x + c * (keyw + 2) + 8, y + 7, FONT_SMALL, 0xFFFFFF, "%c", rows[r][c]);
+    }
+  }
+  gfx_round_rect(SCREEN_BOTTOM, 8, 204, 88, 28, 4, 0x303030);
+  gfx_round_rect(SCREEN_BOTTOM, 104, 204, 104, 28, 4, 0x303030);
+  gfx_round_rect(SCREEN_BOTTOM, 216, 204, 96, 28, 4, 0xB82020);
+  gfx_print(SCREEN_BOTTOM, 20, 212, FONT_SMALL, 0xFFFFFF, "SPACE");
+  gfx_print(SCREEN_BOTTOM, 124, 212, FONT_SMALL, 0xFFFFFF, "DELETE");
+  gfx_print(SCREEN_BOTTOM, 244, 212, FONT_BOLD, 0xFFFFFF, "SEARCH");
+}
+static void draw_player_controls(void) {
+  VideoStats st;
+  video_stats(&st);
+  gfx_clear(SCREEN_BOTTOM, 0x101010);
+  draw_header(SCREEN_BOTTOM, "YouTube  /  Now playing");
+  gfx_print(SCREEN_BOTTOM, 12, 48, FONT_BOLD, 0xFFFFFF, "%.38s", videos[selected].title);
+  gfx_print(SCREEN_BOTTOM, 12, 76, FONT_SMALL, 0xAAAAAA, "%.38s", videos[selected].author);
+  gfx_round_rect(SCREEN_BOTTOM, 10, 112, 300, 38, 5, 0x303030);
+  gfx_print(SCREEN_BOTTOM, 20, 123, FONT_BOLD, 0xFFFFFF, "%s", player_paused ? "A  Resume" : "A  Pause");
+  gfx_print(SCREEN_BOTTOM, 12, 166, FONT_SMALL, 0xBBBBBB, "L / R  Seek 10 seconds");
+  gfx_print(SCREEN_BOTTOM, 12, 190, FONT_SMALL, 0xBBBBBB, "B  Back to videos");
+  gfx_print(SCREEN_BOTTOM, 12, 218, FONT_MONO, 0x888888, "%ld / %ld sec  %s",
+    (long)(st.clock_ms / 1000), (long)(st.buffered_ms / 1000),
+    st.buffering ? "BUFFERING" : (st.playing ? "PLAYING" : "WAITING"));
+}
+static void draw_error(void) {
+  gfx_clear(SCREEN_TOP, 0x101010); draw_header(SCREEN_TOP, "YouTube");
+  gfx_print(SCREEN_TOP, 12, 58, FONT_TITLE, 0xFFFFFF, "Couldn't load videos");
+  gfx_print(SCREEN_TOP, 12, 102, FONT_REGULAR, 0xFF7777, "%.48s", error_text);
+  gfx_clear(SCREEN_BOTTOM, 0x101010); draw_header(SCREEN_BOTTOM, "Connection");
+  gfx_print(SCREEN_BOTTOM, 12, 58, FONT_REGULAR, 0xFFFFFF, "Press X to retry.");
+  gfx_print(SCREEN_BOTTOM, 12, 88, FONT_SMALL, 0xAAAAAA, "A working Wi-Fi connection is required.");
+  gfx_print(SCREEN_BOTTOM, 12, 210, FONT_SMALL, 0xFFFFFF, "B  Back");
+}
+static void keyboard_touch(void) {
+  static const char *rows[] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
+  int x = hid_touch_x(), y = hid_touch_y(), r, c, len, keyw, start;
+  if (!hid_touch_down()) return;
+  if (y >= 204) {
+    if (x < 100) { size_t n = strlen(search_text); if (n < sizeof(search_text)-2) strcat(search_text, " "); }
+    else if (x < 212) { size_t n = strlen(search_text); if (n) search_text[n-1] = 0; }
+    else if (search_text[0]) load_list(1);
+    return;
+  }
+  if (y < 76) return;
+  r = (y - 76) / 31;
+  if (r < 0 || r > 3) return;
+  len = (int)strlen(rows[r]); keyw = r == 3 ? 39 : 29;
+  start = (320 - (len * keyw + (len - 1) * 2)) / 2;
+  c = (x - start) / (keyw + 2);
+  if (c >= 0 && c < len && x >= start && x < start + len * (keyw + 2)) {
+    size_t n = strlen(search_text);
+    if (n < sizeof(search_text) - 2) { search_text[n] = rows[r][c]; search_text[n+1] = 0; }
+  }
+}
+static void watch_selected(void) {
+  snprintf(error_text, sizeof(error_text), "Loading video...");
+  loading = 1;
+  if (!prepare_playback(videos[selected].id)) {
+    loading = 0; page = PAGE_ERROR;
+    return;
+  }
+  loading = 0;
 }
 int main(void) {
+  int last_selected = -1;
+  net_on_wait(wait_draw);
+  gfx_clear(SCREEN_TOP, 0x101010); gfx_clear(SCREEN_BOTTOM, 0x101010);
+  draw_header(SCREEN_TOP, "YouTube");
+  gfx_print(SCREEN_TOP, 12, 62, FONT_TITLE, 0xFFFFFF, "Real videos. Not placeholders.");
+  gfx_print(SCREEN_BOTTOM, 12, 64, FONT_REGULAR, 0xFFFFFF, "Loading YouTube trending...");
+  gfx_present();
+  load_list(0);
   while (app_loop()) {
-    uint32_t keys = hid_keys_down(); if (keys & KEY_START) break;
-    if (keys & KEY_L) current_page = (Page)(((int)current_page + PAGE_COUNT - 1) % PAGE_COUNT);
-    if (keys & KEY_R) current_page = (Page)(((int)current_page + 1) % PAGE_COUNT);
-    if ((keys & KEY_B) && current_page != PAGE_HOME) current_page = PAGE_HOME;
-    touch_nav(); draw();
+    uint32_t keys = hid_keys_down();
+    if (page == PAGE_PLAYER) {
+      if (keys & KEY_A) { player_paused = !player_paused; video_pause(player_paused); }
+      if (keys & KEY_L) { VideoStats st; video_stats(&st); video_seek(st.clock_ms > 10000 ? st.clock_ms - 10000 : 0); }
+      if (keys & KEY_R) { VideoStats st; video_stats(&st); video_seek(st.clock_ms + 10000); }
+      if (keys & KEY_B) { video_close(); page = search_mode ? PAGE_SEARCH : PAGE_HOME; player_ready = 0; }
+      if (player_ready) video_pump();
+      draw_player_controls();
+      continue; /* The decoder owns the top screen while playing. */
+    }
+    if (page == PAGE_SEARCH) {
+      if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; }
+      if (keys & KEY_X) { if (search_text[0]) load_list(1); }
+      keyboard_touch();
+      if (!search_text[0]) {
+        gfx_clear(SCREEN_TOP, 0x101010); draw_header(SCREEN_TOP, "YouTube");
+        gfx_print(SCREEN_TOP, 12, 58, FONT_TITLE, 0xFFFFFF, "Search videos");
+        gfx_print(SCREEN_TOP, 12, 102, FONT_REGULAR, 0xBBBBBB, "Type on the touchscreen.");
+      } else if (video_count > 0) draw_results();
+      draw_keyboard();
+      continue;
+    }
+    if (page == PAGE_ERROR) {
+      if (keys & KEY_X) load_list(search_mode);
+      if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; }
+      draw_error(); continue;
+    }
+    if (keys & KEY_Y) { search_mode = 1; page = PAGE_SEARCH; search_text[0] = 0; }
+    if (keys & KEY_X) load_list(0);
+    if (keys & KEY_UP && selected > 0) --selected;
+    if (keys & KEY_DOWN && selected + 1 < video_count) ++selected;
+    if (keys & KEY_LEFT && selected >= PAGE_ROWS) selected -= PAGE_ROWS;
+    if (keys & KEY_RIGHT && selected + PAGE_ROWS < video_count) selected += PAGE_ROWS;
+    if ((keys & KEY_A) && video_count > 0) watch_selected();
+    if (selected != last_selected) {
+      clear_thumbnails();
+      {
+        int i, base = (selected / PAGE_ROWS) * PAGE_ROWS;
+        for (i = 0; i < PAGE_ROWS && base + i < video_count; ++i) {
+          VideoItem *v = &videos[base + i];
+          snprintf(v->thumb_path, sizeof(v->thumb_path), "%s/thumb_%d.jpg", app_dir(), i);
+          if (v->thumb_url[0] && http_download(v->thumb_url, v->thumb_path, NULL)) {
+            thumb_cache[i] = gfx_image_load(v->thumb_path); v->thumb = thumb_cache[i];
+          }
+        }
+      }
+      last_selected = selected;
+    }
+    draw_results();
   }
+  if (player_ready) video_close();
+  video_engine_stop();
+  clear_thumbnails();
   return 0;
 }
