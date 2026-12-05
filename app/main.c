@@ -143,7 +143,7 @@ static void load_list(int search) {
   }
   if (search) {
     http_url_encode(encoded, sizeof(encoded), search_text);
-    snprintf(path, sizeof(path), "/api/v1/search?q=%s&type=video&sort_by=relevance&region=US", encoded);
+    snprintf(path, sizeof(path), "/api/v1/search?q=%s&type=video&sort=relevance&region=US", encoded);
   } else {
     snprintf(path, sizeof(path), "/api/v1/trending?region=US&type=default");
   }
