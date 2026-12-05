@@ -13,16 +13,18 @@
  */
 #define VIDEO_MAX 30
 #define PAGE_ROWS 3
+#define SUB_MAX 32
 #define JSON_TOKENS 8192
 #define URL_MAX 8192
 
 typedef struct {
-  char id[24], title[192], author[96], views[48], duration[24];
+  char id[24], channel_id[64], title[192], author[96], views[48], duration[24];
   char thumb_url[1024], thumb_path[300];
   GfxImage *thumb;
 } VideoItem;
 
-typedef enum { PAGE_HOME, PAGE_SEARCH, PAGE_PLAYER, PAGE_ERROR } Page;
+typedef enum { PAGE_HOME, PAGE_SEARCH, PAGE_SUBSCRIPTIONS, PAGE_PLAYER, PAGE_ERROR } Page;
+typedef struct { char id[64], name[96]; } Subscription;
 static const char *instances[] = {
   "https://inv.nadeko.net",
   "https://invidious.nerdvpn.de",
@@ -33,10 +35,14 @@ static const int instance_count = sizeof(instances) / sizeof(instances[0]);
 static char api_host[96] = "";
 static VideoItem videos[VIDEO_MAX];
 static int video_count = 0, selected = 0, page = PAGE_HOME;
+static Subscription subscriptions[SUB_MAX];
+static int subscription_count = 0, subscription_selected = 0;
+static char channel_feed_id[64] = "";
 static int search_mode = 0, loading = 0, player_ready = 0, results_loaded = 0;
 static int playback_error = 0;
 static char search_text[72] = "";
 static char error_text[180] = "";
+static char profile_name[40] = "Local profile";
 static VideoTrackUrl video_track, audio_track;
 static char video_url[URL_MAX], audio_url[URL_MAX];
 static int player_paused = 0;
@@ -91,6 +97,118 @@ static int api_request(const char *path, HttpResponse **out) {
   }
   return 0;
 }
+
+static void load_local_account(void) {
+  char path[320], line[192];
+  FILE *f;
+  snprintf(path, sizeof(path), "%s/profile.txt", app_dir());
+  f = fopen(path, "r");
+  if (f) {
+    if (fgets(line, sizeof(line), f)) {
+      line[strcspn(line, "\r\n")] = 0;
+      if (line[0]) snprintf(profile_name, sizeof(profile_name), "%.39s", line);
+    }
+    fclose(f);
+  }
+  snprintf(path, sizeof(path), "%s/subscriptions.txt", app_dir());
+  f = fopen(path, "r");
+  if (!f) return;
+  subscription_count = 0;
+  while (subscription_count < SUB_MAX && fgets(line, sizeof(line), f)) {
+    char *sep = strchr(line, '|');
+    if (!sep) continue;
+    *sep++ = 0;
+    sep[strcspn(sep, "\r\n")] = 0;
+    if (!line[0] || !sep[0]) continue;
+    snprintf(subscriptions[subscription_count].id, sizeof(subscriptions[subscription_count].id), "%.63s", line);
+    snprintf(subscriptions[subscription_count].name, sizeof(subscriptions[subscription_count].name), "%.95s", sep);
+    ++subscription_count;
+  }
+  fclose(f);
+}
+static void save_local_account(void) {
+  char path[320];
+  FILE *f;
+  snprintf(path, sizeof(path), "%s/profile.txt", app_dir());
+  f = fopen(path, "w");
+  if (f) { fprintf(f, "%.39s\n", profile_name); fclose(f); }
+  snprintf(path, sizeof(path), "%s/subscriptions.txt", app_dir());
+  f = fopen(path, "w");
+  if (!f) return;
+  for (int i = 0; i < subscription_count; ++i)
+    fprintf(f, "%.63s|%.95s\n", subscriptions[i].id, subscriptions[i].name);
+  fclose(f);
+}
+static int subscription_index(const char *id) {
+  for (int i = 0; i < subscription_count; ++i)
+    if (!strcmp(subscriptions[i].id, id)) return i;
+  return -1;
+}
+static void toggle_subscription(void) {
+  VideoItem *v;
+  int at;
+  if (!video_count || selected >= video_count) return;
+  v = &videos[selected];
+  if (!v->channel_id[0]) {
+    snprintf(error_text, sizeof(error_text), "This video did not include a channel ID.");
+    return;
+  }
+  at = subscription_index(v->channel_id);
+  if (at >= 0) {
+    for (int i = at; i + 1 < subscription_count; ++i)
+      subscriptions[i] = subscriptions[i + 1];
+    --subscription_count;
+  } else if (subscription_count < SUB_MAX) {
+    snprintf(subscriptions[subscription_count].id, sizeof(subscriptions[subscription_count].id), "%.63s", v->channel_id);
+    snprintf(subscriptions[subscription_count].name, sizeof(subscriptions[subscription_count].name), "%.95s", v->author);
+    ++subscription_count;
+  } else {
+    snprintf(error_text, sizeof(error_text), "Subscription list is full.");
+    return;
+  }
+  save_local_account();
+}
+static void load_channel_feed(const char *id) {
+  HttpResponse *r = NULL;
+  char path[192];
+  loading = 1;
+  results_loaded = 0;
+  clear_thumbnails();
+  if (!net_connect()) {
+    snprintf(error_text, sizeof(error_text), "%s", net_error());
+    loading = 0; page = PAGE_ERROR; return;
+  }
+  snprintf(path, sizeof(path), "/api/v1/channels/%.63s/videos?sort_by=newest", id);
+  if (!api_request(path, &r) || !parse_video_list(r)) {
+    if (r) http_free(r);
+    snprintf(error_text, sizeof(error_text), "Could not load this channel.");
+    loading = 0; page = PAGE_ERROR; return;
+  }
+  http_free(r);
+  snprintf(channel_feed_id, sizeof(channel_feed_id), "%.63s", id);
+  results_loaded = 1;
+  search_mode = 0;
+  page = PAGE_HOME;
+  loading = 0;
+}
+static void draw_subscriptions(void) {
+  int base = (subscription_selected / PAGE_ROWS) * PAGE_ROWS;
+  gfx_clear(SCREEN_TOP, 0x101010);
+  draw_header(SCREEN_TOP, "Subscriptions");
+  for (int i = 0; i < PAGE_ROWS && base + i < subscription_count; ++i) {
+    int idx = base + i, y = 40 + i * 62;
+    if (idx == subscription_selected) gfx_round_rect(SCREEN_TOP, 5, y, 390, 56, 5, 0x303030);
+    gfx_print(SCREEN_TOP, 16, y + 9, FONT_BOLD, 0xFFFFFF, "%.44s", subscriptions[idx].name);
+    gfx_print(SCREEN_TOP, 16, y + 31, FONT_SMALL, 0x888888, "%.42s", subscriptions[idx].id);
+  }
+  gfx_clear(SCREEN_BOTTOM, 0x101010);
+  draw_header(SCREEN_BOTTOM, "Your channels");
+  gfx_print(SCREEN_BOTTOM, 12, 54, FONT_REGULAR, 0xFFFFFF, "%d subscriptions", subscription_count);
+  gfx_print(SCREEN_BOTTOM, 12, 100, FONT_REGULAR, 0xDDDDDD, "A  Open channel");
+  gfx_print(SCREEN_BOTTOM, 12, 128, FONT_REGULAR, 0xDDDDDD, "X  Unsubscribe");
+  gfx_print(SCREEN_BOTTOM, 12, 176, FONT_SMALL, 0x888888, "B  Back to YouTube");
+}
+
 static int parse_video_list(HttpResponse *r) {
   Json j;
   JsonTok *tok = (JsonTok *)malloc(sizeof(JsonTok) * JSON_TOKENS);
@@ -113,6 +231,7 @@ static int parse_video_list(HttpResponse *r) {
     token_text(&j, item, "videoId", v->id, sizeof(v->id));
     token_text(&j, item, "title", v->title, sizeof(v->title));
     token_text(&j, item, "author", v->author, sizeof(v->author));
+    token_text(&j, item, "authorId", v->channel_id, sizeof(v->channel_id));
     token_text(&j, item, "viewCountText", v->views, sizeof(v->views));
     if (!v->views[0]) {
       char vc[40];
@@ -162,6 +281,7 @@ static void load_list(int search) {
   }
   http_free(r);
   results_loaded = 1;
+  channel_feed_id[0] = 0;
   page = search ? PAGE_SEARCH : PAGE_HOME;
   loading = 0;
 }
@@ -304,7 +424,11 @@ static void draw_results(void) {
   }
   gfx_print(SCREEN_BOTTOM, 12, 124, FONT_REGULAR, 0xDDDDDD, "A  Watch selected video");
   gfx_print(SCREEN_BOTTOM, 12, 148, FONT_REGULAR, 0xDDDDDD, "Y  Search   X  Refresh");
-  gfx_print(SCREEN_BOTTOM, 12, 174, FONT_SMALL, 0x888888, "UP / DOWN Select   LEFT / RIGHT Pages");
+  if (video_count > 0 && videos[selected].channel_id[0]) {
+    int subscribed = subscription_index(videos[selected].channel_id) >= 0;
+    gfx_print(SCREEN_BOTTOM, 12, 174, FONT_SMALL, 0x888888, "START  %s", subscribed ? "Unsubscribe" : "Subscribe");
+  }
+  gfx_print(SCREEN_BOTTOM, 12, 188, FONT_SMALL, 0x888888, "SELECT  Subscriptions");
   gfx_rect(SCREEN_BOTTOM, 0, 202, 320, 38, 0x181818);
   gfx_print(SCREEN_BOTTOM, 12, 214, FONT_SMALL, 0xFFFFFF, "HOME                 SEARCH");
   gfx_rect(SCREEN_BOTTOM, search_mode ? 162 : 8, 235, 148, 3, 0xD92727);
@@ -410,6 +534,7 @@ static void watch_selected(void) {
 }
 int main(void) {
 
+  load_local_account();
   net_on_wait(wait_draw);
   gfx_clear(SCREEN_TOP, 0x101010); gfx_clear(SCREEN_BOTTOM, 0x101010);
   draw_header(SCREEN_TOP, "YouTube");
@@ -430,6 +555,24 @@ int main(void) {
       }
       draw_player_controls();
       continue; /* The decoder owns the top screen while playing. */
+    }
+    if (page == PAGE_SUBSCRIPTIONS) {
+      if (keys & KEY_B) page = PAGE_HOME;
+      if ((keys & KEY_UP) && subscription_selected > 0) --subscription_selected;
+      if ((keys & KEY_DOWN) && subscription_selected + 1 < subscription_count) ++subscription_selected;
+      if ((keys & KEY_LEFT) && subscription_selected >= PAGE_ROWS) subscription_selected -= PAGE_ROWS;
+      if ((keys & KEY_RIGHT) && subscription_selected + PAGE_ROWS < subscription_count) subscription_selected += PAGE_ROWS;
+      if ((keys & KEY_A) && subscription_count > 0)
+        load_channel_feed(subscriptions[subscription_selected].id);
+      if ((keys & KEY_X) && subscription_count > 0) {
+        for (int i = subscription_selected; i + 1 < subscription_count; ++i)
+          subscriptions[i] = subscriptions[i + 1];
+        --subscription_count;
+        if (subscription_selected >= subscription_count && subscription_selected > 0) --subscription_selected;
+        save_local_account();
+      }
+      draw_subscriptions();
+      continue;
     }
     if (page == PAGE_SEARCH) {
       if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; load_list(0); }
@@ -467,6 +610,9 @@ int main(void) {
       }
       draw_error(); continue;
     }
+    if (keys & KEY_SELECT) { page = PAGE_SUBSCRIPTIONS; subscription_selected = 0; draw_subscriptions(); continue; }
+    if ((keys & KEY_START) && video_count > 0) toggle_subscription();
+    if ((keys & KEY_B) && channel_feed_id[0]) { channel_feed_id[0] = 0; load_list(0); }
     if (keys & KEY_Y || (hid_touch_down() && hid_touch_y() >= 202 && hid_touch_x() >= 160)) { search_mode = 1; page = PAGE_SEARCH; search_text[0] = 0; results_loaded = 0; }
     if (keys & KEY_X) load_list(0);
     if (keys & KEY_UP && selected > 0) --selected;
@@ -475,7 +621,7 @@ int main(void) {
     if (keys & KEY_RIGHT && selected + PAGE_ROWS < video_count) selected += PAGE_ROWS;
     if ((keys & KEY_A) && video_count > 0) watch_selected();
     draw_results();
-    if (results_loaded && thumb_page_cache != selected / PAGE_ROWS) {
+    if (results_loaded && thumb_next < PAGE_ROWS) {
       gfx_present();
       load_visible_thumbnails();
     }
