@@ -196,19 +196,18 @@ static int prepare_playback(const char *id) {
   n = (int)json_count(&j, formats);
   for (i = 0; i < n; ++i) {
     int f = json_at(&j, formats, (uint32_t)i);
-    char type[160], resolution[32], index[48];
+    char type[160], resolution[32], index[48], quality[32], bitrate_text[32];
     int h, bitrate;
     token_text(&j, f, "type", type, sizeof(type));
     token_text(&j, f, "resolution", resolution, sizeof(resolution));
     token_text(&j, f, "index", index, sizeof(index));
-    h = atoi(resolution);
-    if (!h) {
-      char q[32]; token_text(&j, f, "qualityLabel", q, sizeof(q)); h = atoi(q);
-    }
+    h = strchr(resolution, 'x') ? atoi(strchr(resolution, 'x') + 1) : atoi(resolution);
+    if (!h) { token_text(&j, f, "qualityLabel", quality, sizeof(quality)); h = atoi(quality); }
     if (strstr(type, "video/mp4") && strstr(type, "avc1") && h <= video_height_limit() && h > best_h && range_end(index) >= 0) {
       best_h = h; best_video = f;
     }
-    bitrate = json_int(&j, json_get(&j, f, "bitrate"), 0);
+    token_text(&j, f, "bitrate", bitrate_text, sizeof(bitrate_text));
+    bitrate = atoi(bitrate_text);
     if (strstr(type, "audio/mp4") && strstr(type, "mp4a") && bitrate > best_ab && range_end(index) >= 0) {
       best_ab = bitrate; best_audio = f;
     }
