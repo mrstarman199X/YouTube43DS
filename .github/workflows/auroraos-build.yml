@@ -31,20 +31,15 @@ jobs:
         run: |
           python3 --version
           arm-none-eabi-gcc --version
-      - name: Build official VideoTest
-        working-directory: AuroraOS
-        run: |
-          python3 sdk/aurcc.py build sdk/examples/videotest -o ../VideoTest.bin --video
       - name: Build YouTube app
         working-directory: AuroraOS
         run: |
           python3 sdk/aurcc.py build ../YouTube43DS/app -o ../YouTube.bin --video
-      - name: Upload test binaries
+      - name: Upload YouTube app
         uses: actions/upload-artifact@v4
         with:
           name: YouTube-AuroraOS-build
           path: |
-            VideoTest.bin
             YouTube.bin
           if-no-files-found: error
           retention-days: 30
