@@ -42,7 +42,6 @@ static VideoTrackUrl video_track, audio_track;
 static char video_url[URL_MAX], audio_url[URL_MAX];
 static int player_paused = 0;
 static GfxImage *thumb_cache[PAGE_ROWS];
-static GfxImage *brand_banner = NULL;
 static int thumb_page_cache = -1;
 
 static void wait_draw(uint32_t ms) {
@@ -78,7 +77,7 @@ static int api_request(const char *path, HttpResponse **out) {
   }
   /* Avoid four serial TLS handshakes on a slow console. Reuse the last
    * working instance and try at most one backup; X lets the user retry. */
-  for (i = 0; i < instance_count && i < 2; ++i) {
+  for (i = 0; i < instance_count; ++i) {
     int n = (start + i) % instance_count;
     snprintf(url, sizeof(url), "%s%s", instances[n], path);
     *out = http_get(url);
@@ -271,8 +270,6 @@ static int prepare_playback(const char *id) {
 static void draw_header(Screen s, const char *name) {
   gfx_rect(s, 0, 0, gfx_width(s), 30, 0x181818);
   gfx_print(s, 10, 6, FONT_BOLD, 0xFFFFFF, "%s", name);
-  if (s == SCREEN_TOP && brand_banner)
-    gfx_image_scaled(s, brand_banner, gfx_width(s) - 80, 1, 72, 27);
   gfx_rect(s, 0, 30, gfx_width(s), 2, 0xD92727);
 }
 static void draw_results(void) {
@@ -403,14 +400,8 @@ static void watch_selected(void) {
 int main(void) {
 
   net_on_wait(wait_draw);
-  {
-    char banner_path[320];
-    snprintf(banner_path, sizeof(banner_path), "%s/banner.png", app_dir());
-    brand_banner = gfx_image_load(banner_path);
-  }
   gfx_clear(SCREEN_TOP, 0x101010); gfx_clear(SCREEN_BOTTOM, 0x101010);
   draw_header(SCREEN_TOP, "YouTube");
-  gfx_print(SCREEN_TOP, 12, 62, FONT_TITLE, 0xFFFFFF, "Real videos. Not placeholders.");
   gfx_print(SCREEN_BOTTOM, 12, 64, FONT_REGULAR, 0xFFFFFF, "Loading YouTube trending...");
   gfx_present();
   load_list(0);
@@ -481,6 +472,5 @@ int main(void) {
   if (player_ready) video_close();
   video_engine_stop();
   clear_thumbnails();
-  if (brand_banner) gfx_image_free(brand_banner);
   return 0;
 }
