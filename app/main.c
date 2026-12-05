@@ -361,7 +361,14 @@ static void keyboard_touch(void) {
   if (y >= 204) {
     if (x < 100) { size_t n = strlen(search_text); if (n < sizeof(search_text)-2) strcat(search_text, " "); }
     else if (x < 212) { size_t n = strlen(search_text); if (n) search_text[n-1] = 0; }
-    else if (search_text[0]) load_list(1);
+    else if (search_text[0]) {
+      gfx_clear(SCREEN_TOP, 0x101010);
+      draw_header(SCREEN_TOP, "YouTube");
+      gfx_print(SCREEN_TOP, 12, 58, FONT_TITLE, 0xFFFFFF, "Searching YouTube...");
+      gfx_print(SCREEN_TOP, 12, 100, FONT_REGULAR, 0xBBBBBB, "%.48s", search_text);
+      gfx_present();
+      load_list(1);
+    }
     return;
   }
   if (y < 76) return;
