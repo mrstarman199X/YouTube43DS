@@ -33,6 +33,7 @@ static const char *instances[] = {
 };
 static const int instance_count = sizeof(instances) / sizeof(instances[0]);
 static char api_host[96] = "";
+static uint32_t instance_retry_at[4] = {0, 0, 0, 0};
 static VideoItem videos[VIDEO_MAX];
 static int video_count = 0, selected = 0, page = PAGE_HOME;
 static Subscription subscriptions[SUB_MAX];
@@ -77,24 +78,45 @@ static void token_text(const Json *j, int obj, const char *key, char *out, uint3
   else if (cap) out[0] = 0;
 }
 static int api_request(const char *path, HttpResponse **out) {
-  int i, start = 0;
+  int i, start = 0, attempted = 0;
+  uint32_t now = sys_millis();
   char url[1200];
   *out = NULL;
   for (i = 0; i < instance_count; ++i) {
     if (api_host[0] && strcmp(api_host, instances[i]) == 0) { start = i; break; }
   }
-  /* Start with the last responsive instance, then cycle through every
-   * configured service until one returns a usable response. */
+  /* Remember dead or slow instances for one minute. The working server is
+   * always tried first; failed servers are only retried after their cooldown. */
   for (i = 0; i < instance_count; ++i) {
     int n = (start + i) % instance_count;
+    if (instance_retry_at[n] && (int32_t)(now - instance_retry_at[n]) < 0)
+      continue;
+    attempted = 1;
     snprintf(url, sizeof(url), "%s%s", instances[n], path);
     *out = http_get(url);
     if (*out && (*out)->status == 200 && (*out)->body && (*out)->length > 2) {
+      instance_retry_at[n] = 0;
       strncpy(api_host, instances[n], sizeof(api_host) - 1);
       api_host[sizeof(api_host) - 1] = 0;
       return 1;
     }
     if (*out) { http_free(*out); *out = NULL; }
+    instance_retry_at[n] = now + 60000u;
+  }
+  if (!attempted) {
+    /* Every known instance is cooling down: make one fresh attempt rather
+     * than leaving the app unable to recover until the timer expires. */
+    int n = start;
+    snprintf(url, sizeof(url), "%s%s", instances[n], path);
+    *out = http_get(url);
+    if (*out && (*out)->status == 200 && (*out)->body && (*out)->length > 2) {
+      instance_retry_at[n] = 0;
+      strncpy(api_host, instances[n], sizeof(api_host) - 1);
+      api_host[sizeof(api_host) - 1] = 0;
+      return 1;
+    }
+    if (*out) { http_free(*out); *out = NULL; }
+    instance_retry_at[n] = now + 60000u;
   }
   return 0;
 }
