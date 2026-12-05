@@ -36,7 +36,6 @@ static int video_count = 0, selected = 0, page = PAGE_HOME;
 static int search_mode = 0, loading = 0, player_ready = 0, results_loaded = 0;
 static int playback_error = 0;
 static char search_text[72] = "";
-static char status_text[160] = "Connecting to YouTube...";
 static char error_text[180] = "";
 static VideoTrackUrl video_track, audio_track;
 static char video_url[URL_MAX], audio_url[URL_MAX];
@@ -75,8 +74,8 @@ static int api_request(const char *path, HttpResponse **out) {
   for (i = 0; i < instance_count; ++i) {
     if (api_host[0] && strcmp(api_host, instances[i]) == 0) { start = i; break; }
   }
-  /* Avoid four serial TLS handshakes on a slow console. Reuse the last
-   * working instance and try at most one backup; X lets the user retry. */
+  /* Start with the last responsive instance, then cycle through every
+   * configured service until one returns a usable response. */
   for (i = 0; i < instance_count; ++i) {
     int n = (start + i) % instance_count;
     snprintf(url, sizeof(url), "%s%s", instances[n], path);
@@ -151,7 +150,6 @@ static void load_list(int search) {
   } else {
     snprintf(path, sizeof(path), "/api/v1/trending?region=US&type=default");
   }
-  snprintf(status_text, sizeof(status_text), "Fetching videos...");
   if (!api_request(path, &r)) {
     snprintf(error_text, sizeof(error_text), "No Invidious server answered. Check Wi-Fi and try again.");
     loading = 0; page = PAGE_ERROR; return;
@@ -161,7 +159,6 @@ static void load_list(int search) {
     http_free(r); loading = 0; page = PAGE_ERROR; return;
   }
   http_free(r);
-  snprintf(status_text, sizeof(status_text), "%d videos loaded", video_count);
   results_loaded = 1;
   page = search ? PAGE_SEARCH : PAGE_HOME;
   loading = 0;
@@ -304,7 +301,6 @@ static void draw_results(void) {
   gfx_rect(SCREEN_BOTTOM, 0, 202, 320, 38, 0x181818);
   gfx_print(SCREEN_BOTTOM, 12, 214, FONT_SMALL, 0xFFFFFF, "HOME                 SEARCH");
   gfx_rect(SCREEN_BOTTOM, search_mode ? 162 : 8, 235, 148, 3, 0xD92727);
-  gfx_print(SCREEN_BOTTOM, 10, 187, FONT_MONO, 0x777777, "Wi-Fi: %s", api_host[0] ? "connected" : "ready");
 }
 static void draw_keyboard(void) {
   static const char *rows[] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
