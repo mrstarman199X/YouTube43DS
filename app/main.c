@@ -98,6 +98,9 @@ static int api_request(const char *path, HttpResponse **out) {
   return 0;
 }
 
+static void draw_header(Screen s, const char *name);
+static int parse_video_list(HttpResponse *r);
+
 static void load_local_account(void) {
   char path[320], line[192];
   FILE *f;
@@ -203,7 +206,8 @@ static void draw_subscriptions(void) {
   }
   gfx_clear(SCREEN_BOTTOM, 0x101010);
   draw_header(SCREEN_BOTTOM, "Your channels");
-  gfx_print(SCREEN_BOTTOM, 12, 54, FONT_REGULAR, 0xFFFFFF, "%d subscriptions", subscription_count);
+  gfx_print(SCREEN_BOTTOM, 12, 48, FONT_REGULAR, 0xFFFFFF, "Profile: %.28s", profile_name);
+  gfx_print(SCREEN_BOTTOM, 12, 70, FONT_SMALL, 0xAAAAAA, "%d subscriptions", subscription_count);
   gfx_print(SCREEN_BOTTOM, 12, 100, FONT_REGULAR, 0xDDDDDD, "A  Open channel");
   gfx_print(SCREEN_BOTTOM, 12, 128, FONT_REGULAR, 0xDDDDDD, "X  Unsubscribe");
   gfx_print(SCREEN_BOTTOM, 12, 176, FONT_SMALL, 0x888888, "B  Back to YouTube");
