@@ -272,7 +272,7 @@ static void draw_header(Screen s, const char *name) {
   gfx_rect(s, 0, 0, gfx_width(s), 30, 0x181818);
   gfx_print(s, 10, 6, FONT_BOLD, 0xFFFFFF, "%s", name);
   if (s == SCREEN_TOP && brand_banner)
-    gfx_image_scaled(s, brand_banner, gfx_width(s) - 118, 3, 108, 24);
+    gfx_image_scaled(s, brand_banner, gfx_width(s) - 80, 1, 72, 27);
   gfx_rect(s, 0, 30, gfx_width(s), 2, 0xD92727);
 }
 static void draw_results(void) {
