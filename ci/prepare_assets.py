@@ -61,7 +61,7 @@ def make_banner():
     body = tag(b"VIEW", view) + tag(b"NODE", b"\x00") + tag(b"IMAG", imag)
     first = 32
     size = first + len(body)
-    header = b"BNR3" + CREDIT + struct.pack("<IHHII", size, 3, 0, first, 0)
+    header = b"BNR" + bytes((3,)) + CREDIT + struct.pack("<IHHII", size, 3, 0, first, 0)
     checksum = binascii.crc32(b"Cracko298")
     checksum = binascii.crc32(header[:28], checksum)
     checksum = binascii.crc32(bytes(4), checksum)
