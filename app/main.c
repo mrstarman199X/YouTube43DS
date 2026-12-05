@@ -172,7 +172,8 @@ static void load_visible_thumbnails(void) {
     clear_thumbnails();
     thumb_page_cache = page_index;
   }
-  if (thumb_next >= PAGE_ROWS || base + thumb_next >= video_count) return;
+  if (thumb_next >= PAGE_ROWS) return;
+  if (base + thumb_next >= video_count) { thumb_next = PAGE_ROWS; return; }
   i = thumb_next++;
   {
     VideoItem *v = &videos[base + i];
