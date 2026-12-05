@@ -42,6 +42,7 @@ jobs:
         run: |
           python3 sdk/aurcc.py build ../YouTube43DS/app -o ../YouTube.bin --video
           python3 -c "from pathlib import Path; p=Path('../YouTube.bin'); p.write_bytes(p.read_bytes()+Path('../YouTube43DS/YouTube.aic').read_bytes())"
+          python3 sdk/appbanner.py ../YouTube.bin ../YouTube43DS/YouTube.bnr --keep-app-icon
       - name: Assemble SD card package
         run: |
           mkdir -p package/SD/Aurora/Apps/C
