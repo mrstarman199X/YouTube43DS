@@ -370,7 +370,11 @@ int main(void) {
       if (keys & KEY_L) { VideoStats st; video_stats(&st); video_seek(st.clock_ms > 10000 ? st.clock_ms - 10000 : 0); }
       if (keys & KEY_R) { VideoStats st; video_stats(&st); video_seek(st.clock_ms + 10000); }
       if (keys & KEY_B) { video_close(); page = search_mode ? PAGE_SEARCH : PAGE_HOME; player_ready = 0; }
-      if (player_ready) video_pump();
+      if (player_ready && !video_pump() && video_error()[0]) {
+        snprintf(error_text, sizeof(error_text), "Playback stopped: %.130s", video_error());
+        video_close(); player_ready = 0; page = PAGE_ERROR;
+        draw_error(); continue;
+      }
       draw_player_controls();
       continue; /* The decoder owns the top screen while playing. */
     }
