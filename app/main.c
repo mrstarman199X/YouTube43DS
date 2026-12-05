@@ -74,7 +74,9 @@ static int api_request(const char *path, HttpResponse **out) {
   for (i = 0; i < instance_count; ++i) {
     if (api_host[0] && strcmp(api_host, instances[i]) == 0) { start = i; break; }
   }
-  for (i = 0; i < instance_count; ++i) {
+  /* Avoid four serial TLS handshakes on a slow console. Reuse the last
+   * working instance and try at most one backup; X lets the user retry. */
+  for (i = 0; i < instance_count && i < 2; ++i) {
     int n = (start + i) % instance_count;
     snprintf(url, sizeof(url), "%s%s", instances[n], path);
     *out = http_get(url);
@@ -168,8 +170,19 @@ static void load_visible_thumbnails(void) {
   clear_thumbnails();
   for (i = 0; i < PAGE_ROWS && base + i < video_count; ++i) {
     VideoItem *v = &videos[base + i];
-    snprintf(v->thumb_path, sizeof(v->thumb_path), "%s/thumb_%d.jpg", app_dir(), i);
-    if (v->thumb_url[0] && http_download(v->thumb_url, v->thumb_path, NULL)) {
+    /* Cache by video ID, not by visible row. Reopening a page therefore
+     * reuses its thumbnail instead of downloading it again. */
+    snprintf(v->thumb_path, sizeof(v->thumb_path), "%s/thumb_%.23s.jpg", app_dir(), v->id);
+    {
+      FILE *cached = fopen(v->thumb_path, "rb");
+      int have_cache = 0;
+      if (cached) {
+        if (fseek(cached, 0, SEEK_END) == 0 && ftell(cached) > 64)
+          have_cache = 1;
+        fclose(cached);
+      }
+      if (!have_cache && v->thumb_url[0])
+        (void)http_download(v->thumb_url, v->thumb_path, NULL);
       thumb_cache[i] = gfx_image_load(v->thumb_path);
       v->thumb = thumb_cache[i];
     }
@@ -236,8 +249,15 @@ static int prepare_playback(const char *id) {
     audio_track.size = strtoull(tmp, NULL, 10);
   }
   http_free(r); free(tok);
-  if (!video_engine_running() && !video_engine_start()) {
-    snprintf(error_text, sizeof(error_text), "Video engine: %.130s", video_error()); return 0;
+  if (!video_engine_running()) {
+    /* Core bring-up can be late on an Old 3DS after Wi-Fi has been busy.
+     * Give the OS SMP mailbox one clean retry before reporting a hard failure. */
+    if (!video_engine_start() && !video_engine_running())
+      (void)video_engine_start();
+    if (!video_engine_running()) {
+      snprintf(error_text, sizeof(error_text), "Video engine could not start: %.120s", video_error());
+      return 0;
+    }
   }
   if (!video_open_urls(&video_track, &audio_track)) {
     snprintf(error_text, sizeof(error_text), "Stream could not start: %.130s", video_error()); return 0;
@@ -266,12 +286,19 @@ static void draw_results(void) {
   }
   gfx_clear(SCREEN_BOTTOM, 0x101010);
   draw_header(SCREEN_BOTTOM, "Browse videos");
-  gfx_round_rect(SCREEN_BOTTOM, 8, 42, 304, 40, 6, 0x242424);
-  gfx_print(SCREEN_BOTTOM, 18, 53, FONT_BOLD, 0xFFFFFF, "%s", search_mode ? "Search results" : "Trending videos");
-  gfx_print(SCREEN_BOTTOM, 12, 98, FONT_REGULAR, 0xDDDDDD, "UP / DOWN  Select a video");
-  gfx_print(SCREEN_BOTTOM, 12, 122, FONT_REGULAR, 0xDDDDDD, "A  Watch selected video");
-  gfx_print(SCREEN_BOTTOM, 12, 146, FONT_REGULAR, 0xDDDDDD, "Y  Search   X  Refresh");
-  gfx_print(SCREEN_BOTTOM, 12, 177, FONT_SMALL, 0x888888, "LEFT / RIGHT  More results");
+  if (video_count > 0 && selected < video_count) {
+    VideoItem *v = &videos[selected];
+    gfx_round_rect(SCREEN_BOTTOM, 8, 40, 304, 72, 6, 0x242424);
+    gfx_print(SCREEN_BOTTOM, 16, 48, FONT_BOLD, 0xFFFFFF, "%.38s", v->title);
+    gfx_print(SCREEN_BOTTOM, 16, 72, FONT_SMALL, 0xBBBBBB, "%.38s", v->author);
+    gfx_print(SCREEN_BOTTOM, 16, 91, FONT_SMALL, 0x888888, "%.30s  %s", v->views, v->duration);
+  } else {
+    gfx_round_rect(SCREEN_BOTTOM, 8, 40, 304, 72, 6, 0x242424);
+    gfx_print(SCREEN_BOTTOM, 16, 60, FONT_BOLD, 0xFFFFFF, "%s", search_mode ? "Find something to watch" : "Your YouTube feed");
+  }
+  gfx_print(SCREEN_BOTTOM, 12, 124, FONT_REGULAR, 0xDDDDDD, "A  Watch selected video");
+  gfx_print(SCREEN_BOTTOM, 12, 148, FONT_REGULAR, 0xDDDDDD, "Y  Search   X  Refresh");
+  gfx_print(SCREEN_BOTTOM, 12, 174, FONT_SMALL, 0x888888, "UP / DOWN Select   LEFT / RIGHT Pages");
   gfx_rect(SCREEN_BOTTOM, 0, 202, 320, 38, 0x181818);
   gfx_print(SCREEN_BOTTOM, 12, 214, FONT_SMALL, 0xFFFFFF, "HOME                 SEARCH");
   gfx_rect(SCREEN_BOTTOM, search_mode ? 162 : 8, 235, 148, 3, 0xD92727);
