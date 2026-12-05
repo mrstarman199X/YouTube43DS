@@ -33,7 +33,9 @@ jobs:
           arm-none-eabi-gcc --version
       - name: Prepare supplied YouTube artwork
         run: |
-          pacman -Sy --noconfirm python-pillow
+          apt-get update
+          apt-get install -y python3-pil
+          python3 -c "from PIL import Image"
           python3 YouTube43DS/ci/prepare_assets.py
       - name: Build YouTube app
         working-directory: AuroraOS
