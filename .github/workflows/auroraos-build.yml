@@ -33,7 +33,7 @@ jobs:
           arm-none-eabi-gcc --version
       - name: Prepare supplied YouTube artwork
         run: |
-          python3 -m pip install --user Pillow
+          pacman -Sy --noconfirm python-pillow
           python3 YouTube43DS/ci/prepare_assets.py
       - name: Build YouTube app
         working-directory: AuroraOS
