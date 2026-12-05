@@ -41,6 +41,7 @@ static VideoTrackUrl video_track, audio_track;
 static char video_url[URL_MAX], audio_url[URL_MAX];
 static int player_paused = 0;
 static GfxImage *thumb_cache[PAGE_ROWS];
+static int thumb_page_cache = -1;
 
 static void wait_draw(uint32_t ms) {
   gfx_clear(SCREEN_BOTTOM, 0x101010);
@@ -54,6 +55,8 @@ static void clear_thumbnails(void) {
     if (thumb_cache[i]) gfx_image_free(thumb_cache[i]);
     thumb_cache[i] = NULL;
   }
+  thumb_page_cache = -1;
+  for (i = 0; i < VIDEO_MAX; ++i) videos[i].thumb = NULL;
 }
 static int parse_json(HttpResponse *r, Json *j, JsonTok *tokens) {
   if (!r || r->status != 200 || !r->body) return 0;
@@ -159,9 +162,8 @@ static void load_list(int search) {
   loading = 0;
 }
 static void load_visible_thumbnails(void) {
-  static int thumb_page = -1;
   int i, base = (selected / PAGE_ROWS) * PAGE_ROWS;
-  if (thumb_page == selected / PAGE_ROWS && thumb_cache[0]) return;
+  if (thumb_page_cache == selected / PAGE_ROWS) return;
   clear_thumbnails();
   for (i = 0; i < PAGE_ROWS && base + i < video_count; ++i) {
     VideoItem *v = &videos[base + i];
@@ -171,7 +173,7 @@ static void load_visible_thumbnails(void) {
       v->thumb = thumb_cache[i];
     }
   }
-  thumb_page = selected / PAGE_ROWS;
+  thumb_page_cache = selected / PAGE_ROWS;
 }
 static int range_end(const char *s) {
   const char *dash = strrchr(s, '-');
@@ -394,10 +396,10 @@ int main(void) {
     }
     if (page == PAGE_ERROR) {
       if (keys & KEY_X) load_list(search_mode);
-      if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; }
+      if (keys & KEY_B) { if (!video_count) load_list(0); page = PAGE_HOME; search_mode = 0; }
       draw_error(); continue;
     }
-    if (keys & KEY_Y) { search_mode = 1; page = PAGE_SEARCH; search_text[0] = 0; }
+    if (keys & KEY_Y) { search_mode = 1; page = PAGE_SEARCH; search_text[0] = 0; results_loaded = 0; }
     if (keys & KEY_X) load_list(0);
     if (keys & KEY_UP && selected > 0) --selected;
     if (keys & KEY_DOWN && selected + 1 < video_count) ++selected;
