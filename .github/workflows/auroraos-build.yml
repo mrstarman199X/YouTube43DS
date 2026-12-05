@@ -1,4 +1,4 @@
-name: AuroraOS test builds
+name: AuroraOS YouTube app builds
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build AuroraOS apps
+    name: Build YouTube
     runs-on: ubuntu-latest
     container:
       image: devkitpro/devkitarm:latest
@@ -35,16 +35,16 @@ jobs:
         working-directory: AuroraOS
         run: |
           python3 sdk/aurcc.py build sdk/examples/videotest -o ../VideoTest.bin --video
-      - name: Build YouTube43DS shell
+      - name: Build YouTube app
         working-directory: AuroraOS
         run: |
-          python3 sdk/aurcc.py build ../YouTube43DS/app/main.c -o ../YouTube43DS.bin --video
+          python3 sdk/aurcc.py build ../YouTube43DS/app -o ../YouTube.bin --video
       - name: Upload test binaries
         uses: actions/upload-artifact@v4
         with:
-          name: YouTube43DS-AuroraOS-test-builds
+          name: YouTube-AuroraOS-build
           path: |
             VideoTest.bin
-            YouTube43DS.bin
+            YouTube.bin
           if-no-files-found: error
           retention-days: 30
