@@ -357,8 +357,16 @@ static void draw_error(void) {
 }
 static void keyboard_touch(void) {
   static const char *rows[] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
-  int x = hid_touch_x(), y = hid_touch_y(), r, c, len, keyw, start;
-  if (!hid_touch_down()) return;
+  static int touch_was_down = 0;
+  int x, y, r, c, len, keyw, start;
+  if (!hid_touch_down()) {
+    touch_was_down = 0;
+    return;
+  }
+  if (touch_was_down) return;
+  touch_was_down = 1;
+  x = hid_touch_x();
+  y = hid_touch_y();
   if (y >= 204) {
     if (x < 100) { size_t n = strlen(search_text); if (n < sizeof(search_text)-2) strcat(search_text, " "); }
     else if (x < 212) { size_t n = strlen(search_text); if (n) search_text[n-1] = 0; }
