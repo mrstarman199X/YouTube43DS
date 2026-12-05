@@ -1,4 +1,4 @@
-# YouTube43DS
+# YouTube
 
 A native YouTube client for AuroraOS on Nintendo 3DS.
 
@@ -33,11 +33,11 @@ Important: the AuroraOS video documentation (dated 2026-11-02) says the decoder 
 
 ## Build
 
-An AuroraOS C SDK build requires the SDK checkout, devkitARM and Python 3.8+. The YouTube43DS app must be built with video support enabled:
+An AuroraOS C SDK build requires the SDK checkout, devkitARM and Python 3.8+. The YouTube app must be built with video support enabled:
 
-    python sdk/aurcc.py build app -o YouTube43DS.bin --video
+    python sdk/aurcc.py build app -o YouTube.bin --video
 
-The SDK runtime and video engine add about 2 MB. The CI workflow builds both the upstream AuroraOS VideoTest app and the YouTube43DS shell with `--video`. Download the `YouTube43DS-AuroraOS-test-builds` artifact from the Actions run. VideoTest is the actual decoder test app; playback still needs to be tested on a console with compatible clips in `/Aurora/Video`.
+The SDK runtime and video engine add about 2 MB. The CI workflow builds both the upstream AuroraOS VideoTest app and the YouTube app with `--video`. Download the `YouTube-AuroraOS-build` artifact from the Actions run. VideoTest is the actual decoder test app; playback still needs to be tested on a console with compatible clips in `/Aurora/Video`.
 
 ## References
 
