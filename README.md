@@ -4,18 +4,16 @@ YouTube for Nintendo 3DS running AuroraOS.
 
 ## Install
 
-1. Copy `YouTube.bin` to `SD:/Aurora/Apps/C/YouTube.bin`.
-2. Open **YouTube** from the AuroraOS Home Menu.
-3. Connect the 3DS to Wi-Fi before opening the app.
+Copy `YouTube.bin` to `SD:/Aurora/Apps/C/YouTube.bin`, then open **YouTube** from the AuroraOS Home Menu.
 
-## Use
+## Controls
 
-- Browse the current video feed with the D-pad.
-- Press **A** to open the selected video.
-- Press **Y** to search, then enter a search using the touchscreen keyboard.
-- Press **X** to refresh the feed or current search.
-- While watching, press **A** to pause or resume, **L/R** to seek, and **B** to return.
+- **Up / Down:** Select a video or channel.
+- **A:** Play a video or open a channel.
+- **Y:** Search videos; edit the local profile name from Subscriptions.
+- **X:** Refresh the current feed; unsubscribe from a channel in Subscriptions.
+- **START:** Subscribe to or unsubscribe from the selected video's channel.
+- **SELECT:** Open Subscriptions.
+- **B:** Go back.
 
-The app uses public YouTube-compatible services to retrieve video listings and stream information. Service availability and video compatibility can vary. Video playback depends on the video formats supported by the console and AuroraOS.
-
-The modern square YouTube artwork is used for the Home Menu icon.
+Subscriptions and the profile name are stored on the SD card for this app. They are local to this 3DS and are not automatically linked to a Google account.
