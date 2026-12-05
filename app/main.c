@@ -414,7 +414,6 @@ int main(void) {
       continue; /* The decoder owns the top screen while playing. */
     }
     if (page == PAGE_SEARCH) {
-      if (results_loaded) load_visible_thumbnails();
       if (keys & KEY_B) { page = PAGE_HOME; search_mode = 0; load_list(0); }
       if (keys & KEY_X) { if (search_text[0]) { load_list(1); } }
       if (results_loaded) {
@@ -431,6 +430,10 @@ int main(void) {
         gfx_print(SCREEN_TOP, 12, 102, FONT_REGULAR, 0xBBBBBB, "Type on the touchscreen.");
       } else draw_results();
       draw_keyboard();
+      if (results_loaded && thumb_page_cache != selected / PAGE_ROWS) {
+        gfx_present();
+        load_visible_thumbnails();
+      }
       continue;
     }
     if (page == PAGE_ERROR) {
@@ -445,8 +448,11 @@ int main(void) {
     if (keys & KEY_LEFT && selected >= PAGE_ROWS) selected -= PAGE_ROWS;
     if (keys & KEY_RIGHT && selected + PAGE_ROWS < video_count) selected += PAGE_ROWS;
     if ((keys & KEY_A) && video_count > 0) watch_selected();
-    if (results_loaded) load_visible_thumbnails();
     draw_results();
+    if (results_loaded && thumb_page_cache != selected / PAGE_ROWS) {
+      gfx_present();
+      load_visible_thumbnails();
+    }
   }
   if (player_ready) video_close();
   video_engine_stop();
