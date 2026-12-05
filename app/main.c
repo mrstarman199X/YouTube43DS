@@ -111,8 +111,9 @@ static int parse_video_list(HttpResponse *r) {
     token_text(&j, item, "author", v->author, sizeof(v->author));
     token_text(&j, item, "viewCountText", v->views, sizeof(v->views));
     if (!v->views[0]) {
-      int vc = json_get(&j, item, "viewCount");
-      if (vc >= 0) snprintf(v->views, sizeof(v->views), "%d views", json_int(&j, vc, 0));
+      char vc[40];
+      token_text(&j, item, "viewCount", vc, sizeof(vc));
+      if (vc[0]) snprintf(v->views, sizeof(v->views), "%.30s views", vc);
     }
     token_text(&j, item, "lengthSeconds", v->duration, sizeof(v->duration));
     if (v->duration[0]) {
@@ -398,7 +399,7 @@ int main(void) {
       if (keys & KEY_B) { if (!video_count) load_list(0); page = PAGE_HOME; search_mode = 0; }
       draw_error(); continue;
     }
-    if (keys & KEY_Y) { search_mode = 1; page = PAGE_SEARCH; search_text[0] = 0; results_loaded = 0; }
+    if (keys & KEY_Y || (hid_touch_down() && hid_touch_y() >= 202 && hid_touch_x() >= 160)) { search_mode = 1; page = PAGE_SEARCH; search_text[0] = 0; results_loaded = 0; }
     if (keys & KEY_X) load_list(0);
     if (keys & KEY_UP && selected > 0) --selected;
     if (keys & KEY_DOWN && selected + 1 < video_count) ++selected;
