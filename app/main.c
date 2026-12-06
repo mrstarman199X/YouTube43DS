@@ -404,11 +404,21 @@ static int prepare_playback(const char *id) {
   }
   http_free(r); free(tok);
   if (!video_engine_running()) {
-    /* Core bring-up can be late on an Old 3DS after Wi-Fi has been busy.
-     * Give the OS SMP mailbox one clean retry before reporting a hard failure. */
-    if (!video_engine_start() && !video_engine_running())
-      (void)video_engine_start();
-    if (!video_engine_running()) {
+    /* Keep the auxiliary ARM11 core available to AuroraOS during browsing.
+     * Start the decoder only when a video is actually requested. On an Old 3DS
+     * the single auxiliary core is essential to H.264/AAC decoding, so give its
+     * boot mailbox bounded, spaced retries rather than treating one missed
+     * response as a permanent failure. */
+    static const uint32_t retry_wait_ms[] = {0u, 200u, 500u};
+    int started = 0;
+    for (int attempt = 0; attempt < 3 && !started; ++attempt) {
+      if (retry_wait_ms[attempt]) {
+        uint32_t until = sys_millis() + retry_wait_ms[attempt];
+        while ((int32_t)(sys_millis() - until) < 0) { }
+      }
+      started = video_engine_start() || video_engine_running();
+    }
+    if (!started) {
       snprintf(error_text, sizeof(error_text), "Video engine could not start: %.120s", video_error());
       return 0;
     }
@@ -575,10 +585,8 @@ int main(void) {
   draw_header(SCREEN_TOP, "YouTube");
   gfx_print(SCREEN_BOTTOM, 12, 64, FONT_REGULAR, 0xFFFFFF, "Loading YouTube...");
   gfx_present();
-  /* Bring up the decoder before Wi-Fi takes over the OS core. On Old 3DS
-   * this avoids asking the SMP mailbox to start the video core after a long
-   * sequence of network requests. Playback retries startup if this fails. */
-  (void)video_engine_start();
+  /* Do not occupy the auxiliary ARM11 core while browsing. The video
+   * engine is brought up lazily only when the user starts a video. */
   load_list(0);
   while (app_loop()) {
     uint32_t keys = hid_keys_down();
