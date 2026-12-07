@@ -534,6 +534,105 @@ static int range_end(const char *s) {
   if (!dash || !dash[1]) return -1;
   return atoi(dash + 1);
 }
+
+/* Direct MWEB player fallback. This keeps playback from depending on a
+ * single Invidious instance, while still selecting only Old-3DS-playable
+ * H.264/AAC MP4 tracks with a usable fMP4 index. */
+static int prepare_direct_tracks(const char *id) {
+  static const char endpoint[] = "https://m.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false";
+  char body[320];
+  HttpResponse *r;
+  Json j;
+  JsonTok *tok = (JsonTok *)malloc(sizeof(JsonTok) * JSON_TOKENS);
+  int streaming, formats, n, i, best_video = -1, best_audio = -1;
+  int best_h = 0, best_ab = 0, video_index_end = -1, audio_index_end = -1;
+  uint64_t video_size = 0, audio_size = 0;
+  if (!tok) return 0;
+  snprintf(body, sizeof(body),
+    "{\"context\":{\"client\":{\"hl\":\"en\",\"gl\":\"US\",\"clientName\":\"MWEB\",\"clientVersion\":\"2.20241202.07.00\"}},\"videoId\":\"%.24s\"}", id);
+  r = http_post(endpoint, "application/json", body, strlen(body));
+  if (!r || !parse_json(r, &j, tok)) {
+    if (r) http_free(r);
+    free(tok);
+    return 0;
+  }
+  streaming = json_get(&j, 0, "streamingData");
+  formats = json_get(&j, streaming, "adaptiveFormats");
+  n = (int)json_count(&j, formats);
+  for (i = 0; i < n; ++i) {
+    int f = json_at(&j, formats, (uint32_t)i);
+    int mime = json_get(&j, f, "mimeType");
+    int range = json_get(&j, f, "indexRange");
+    int end_token = json_get(&j, range, "end");
+    int height_token = json_get(&j, f, "height");
+    int bitrate_token = json_get(&j, f, "bitrate");
+    int height = json_int(&j, height_token, 0);
+    int bitrate = json_int(&j, bitrate_token, 0);
+    int index_end = json_int(&j, end_token, -1);
+    char type[160], url[URL_MAX], length_text[48];
+    uint64_t length;
+    token_text(&j, f, "mimeType", type, sizeof(type));
+    token_text(&j, f, "url", url, sizeof(url));
+    token_text(&j, f, "contentLength", length_text, sizeof(length_text));
+    length = strtoull(length_text, NULL, 10);
+    if (!url[0] || index_end < 0 || !length || length <= (uint64_t)index_end + 1u || length > 0xFFFFFFFFu)
+      continue;
+    if (strstr(type, "video/mp4") && strstr(type, "avc1") &&
+        height > best_h && height <= video_height_limit()) {
+      best_h = height;
+      best_video = f;
+      video_index_end = index_end;
+      video_size = length;
+    } else if (strstr(type, "audio/mp4") && strstr(type, "mp4a") &&
+               bitrate > best_ab) {
+      best_ab = bitrate;
+      best_audio = f;
+      audio_index_end = index_end;
+      audio_size = length;
+    }
+  }
+  if (best_video < 0 || best_audio < 0) {
+    http_free(r); free(tok); return 0;
+  }
+  token_text(&j, best_video, "url", video_url, sizeof(video_url));
+  token_text(&j, best_audio, "url", audio_url, sizeof(audio_url));
+  video_track.url = video_url;
+  video_track.headers = NULL;
+  video_track.index_end = (uint32_t)video_index_end;
+  video_track.size = video_size;
+  audio_track.url = audio_url;
+  audio_track.headers = NULL;
+  audio_track.index_end = (uint32_t)audio_index_end;
+  audio_track.size = audio_size;
+  http_free(r);
+  free(tok);
+  return video_url[0] && audio_url[0];
+}
+static int open_prepared_tracks(void) {
+  if (!video_engine_running()) {
+    static const uint32_t retry_wait_ms[] = {0u, 200u, 500u};
+    int started = 0;
+    for (int attempt = 0; attempt < 3 && !started; ++attempt) {
+      if (retry_wait_ms[attempt]) {
+        uint32_t until = sys_millis() + retry_wait_ms[attempt];
+        while ((int32_t)(sys_millis() - until) < 0) { }
+      }
+      started = video_engine_start() || video_engine_running();
+    }
+    if (!started) {
+      snprintf(error_text, sizeof(error_text), "Video engine could not start: %.120s", video_error());
+      return 0;
+    }
+  }
+  if (!video_open_urls(&video_track, &audio_track)) {
+    snprintf(error_text, sizeof(error_text), "Stream could not start: %.130s", video_error());
+    return 0;
+  }
+  player_paused = 0;
+  player_ready = 1;
+  page = PAGE_PLAYER;
+  return 1;
+}
 static int prepare_playback(const char *id) {
   HttpResponse *r = NULL;
   Json j;
@@ -543,32 +642,51 @@ static int prepare_playback(const char *id) {
   {
     char path[128];
     snprintf(path, sizeof(path), "/api/v1/videos/%s?region=US", id);
-    if (!api_request(path, &r)) { free(tok); snprintf(error_text, sizeof(error_text), "Could not load video details."); return 0; }
+    if (!api_request(path, &r)) {
+      free(tok);
+      if (!prepare_direct_tracks(id)) {
+        snprintf(error_text, sizeof(error_text), "Invidious and direct YouTube playback both failed.");
+        return 0;
+      }
+      return open_prepared_tracks();
+    }
   }
-  if (!parse_json(r, &j, tok)) { http_free(r); free(tok); snprintf(error_text, sizeof(error_text), "Invalid video information."); return 0; }
+  if (!parse_json(r, &j, tok)) {
+    http_free(r); free(tok);
+    if (!prepare_direct_tracks(id)) {
+      snprintf(error_text, sizeof(error_text), "Invalid video information from Invidious and YouTube.");
+      return 0;
+    }
+    return open_prepared_tracks();
+  }
   formats = json_get(&j, 0, "adaptiveFormats");
   n = (int)json_count(&j, formats);
   for (i = 0; i < n; ++i) {
     int f = json_at(&j, formats, (uint32_t)i);
-    char type[160], resolution[32], index[48], quality[32], bitrate_text[32];
+    char type[160], resolution[32], index[48], quality[32], bitrate_text[32], url[URL_MAX];
     int h, bitrate;
     token_text(&j, f, "type", type, sizeof(type));
     token_text(&j, f, "resolution", resolution, sizeof(resolution));
     token_text(&j, f, "index", index, sizeof(index));
     h = strchr(resolution, 'x') ? atoi(strchr(resolution, 'x') + 1) : atoi(resolution);
     if (!h) { token_text(&j, f, "qualityLabel", quality, sizeof(quality)); h = atoi(quality); }
-    if (strstr(type, "video/mp4") && strstr(type, "avc1") && h <= video_height_limit() && h > best_h && range_end(index) >= 0) {
+    token_text(&j, f, "url", url, sizeof(url));
+    if (strstr(type, "video/mp4") && strstr(type, "avc1") && h <= video_height_limit() && h > best_h && range_end(index) >= 0 && url[0]) {
       best_h = h; best_video = f;
     }
     token_text(&j, f, "bitrate", bitrate_text, sizeof(bitrate_text));
     bitrate = atoi(bitrate_text);
-    if (strstr(type, "audio/mp4") && strstr(type, "mp4a") && bitrate > best_ab && range_end(index) >= 0) {
+    if (strstr(type, "audio/mp4") && strstr(type, "mp4a") && bitrate > best_ab && range_end(index) >= 0 && url[0]) {
       best_ab = bitrate; best_audio = f;
     }
   }
   if (best_video < 0 || best_audio < 0) {
-    snprintf(error_text, sizeof(error_text), "No compatible H.264 + AAC stream was offered for this video.");
-    http_free(r); free(tok); return 0;
+    http_free(r); free(tok);
+    if (!prepare_direct_tracks(id)) {
+      snprintf(error_text, sizeof(error_text), "No compatible H.264/AAC stream from either playback source.");
+      return 0;
+    }
+    return open_prepared_tracks();
   }
   {
     int f;
@@ -589,32 +707,9 @@ static int prepare_playback(const char *id) {
     audio_track.size = strtoull(tmp, NULL, 10);
   }
   http_free(r); free(tok);
-  if (!video_engine_running()) {
-    /* Keep the auxiliary ARM11 core available to AuroraOS during browsing.
-     * Start the decoder only when a video is actually requested. On an Old 3DS
-     * the single auxiliary core is essential to H.264/AAC decoding, so give its
-     * boot mailbox bounded, spaced retries rather than treating one missed
-     * response as a permanent failure. */
-    static const uint32_t retry_wait_ms[] = {0u, 200u, 500u};
-    int started = 0;
-    for (int attempt = 0; attempt < 3 && !started; ++attempt) {
-      if (retry_wait_ms[attempt]) {
-        uint32_t until = sys_millis() + retry_wait_ms[attempt];
-        while ((int32_t)(sys_millis() - until) < 0) { }
-      }
-      started = video_engine_start() || video_engine_running();
-    }
-    if (!started) {
-      snprintf(error_text, sizeof(error_text), "Video engine could not start: %.120s", video_error());
-      return 0;
-    }
-  }
-  if (!video_open_urls(&video_track, &audio_track)) {
-    snprintf(error_text, sizeof(error_text), "Stream could not start: %.130s", video_error()); return 0;
-  }
-  player_paused = 0; player_ready = 1; page = PAGE_PLAYER;
-  return 1;
+  return open_prepared_tracks();
 }
+
 static void draw_header(Screen s, const char *name) {
   gfx_rect(s, 0, 0, gfx_width(s), 30, 0x181818);
   gfx_print(s, 10, 6, FONT_BOLD, 0xFFFFFF, "%s", name);
