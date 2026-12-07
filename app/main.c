@@ -561,7 +561,6 @@ static int prepare_direct_tracks(const char *id) {
   n = (int)json_count(&j, formats);
   for (i = 0; i < n; ++i) {
     int f = json_at(&j, formats, (uint32_t)i);
-    int mime = json_get(&j, f, "mimeType");
     int range = json_get(&j, f, "indexRange");
     int end_token = json_get(&j, range, "end");
     int height_token = json_get(&j, f, "height");
