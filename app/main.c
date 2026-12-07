@@ -36,6 +36,9 @@ static char api_host[96] = "";
 static uint32_t instance_retry_at[4] = {0, 0, 0, 0};
 static VideoItem videos[VIDEO_MAX];
 static int video_count = 0, selected = 0, page = PAGE_HOME;
+/* Keep the network stack alive between browsing actions. net_connect() can
+ * perform a costly Wi-Fi wait, so only initialize on first use or recovery. */
+static int network_connected = 0;
 static Subscription subscriptions[SUB_MAX];
 static int subscription_count = 0, subscription_selected = 0;
 static char channel_feed_id[64] = "";
@@ -51,6 +54,13 @@ static int player_paused = 0;
 static GfxImage *thumb_cache[PAGE_ROWS];
 static int thumb_page_cache = -1;
 static int thumb_next = 0;
+
+static int ensure_network(void) {
+  if (network_connected) return 1;
+  if (!net_connect()) return 0;
+  network_connected = 1;
+  return 1;
+}
 
 static void wait_draw(uint32_t ms) {
   gfx_clear(SCREEN_BOTTOM, 0x101010);
@@ -288,11 +298,14 @@ static int api_request(const char *path, HttpResponse **out) {
   }
   /* Remember dead or slow instances for one minute. The working server is
    * always tried first; failed servers are only retried after their cooldown. */
-  for (i = 0; i < instance_count; ++i) {
+  /* Avoid serially waiting on every public instance for every action.
+   * Try the last known-good host first, then at most one alternate; failed
+   * hosts enter cooldown and later requests can rotate to another candidate. */
+  for (i = 0; i < instance_count && attempted < 2; ++i) {
     int n = (start + i) % instance_count;
     if (instance_retry_at[n] && (int32_t)(now - instance_retry_at[n]) < 0)
       continue;
-    attempted = 1;
+    ++attempted;
     snprintf(url, sizeof(url), "%s%s", instances[n], path);
     *out = http_get(url);
     if (*out && (*out)->status == 200 && (*out)->body && (*out)->length > 2) {
@@ -401,7 +414,7 @@ static void load_channel_feed(const char *id) {
   loading = 1;
   results_loaded = 0;
   clear_thumbnails();
-  if (!net_connect()) {
+  if (!ensure_network()) {
     snprintf(error_text, sizeof(error_text), "%s", net_error());
     loading = 0; page = PAGE_ERROR; return;
   }
