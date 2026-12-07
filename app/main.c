@@ -104,6 +104,78 @@ static void token_object_text(const Json *j, int obj, char *out, uint32_t cap) {
     }
   }
 }
+
+static int parse_innertube_result_item(const Json *j, int item) {
+  static const char *const kinds[] = {
+    "videoRenderer", "compactVideoRenderer", "videoWithContextRenderer",
+    "gridVideoRenderer", "movieRenderer", "compactMovieRenderer",
+    "gridMovieRenderer", "episodeRenderer", "verticalMovieRenderer"
+  };
+  int renderer = -1, i, t, endpoint, watch, thumbs, thumb_count, thumb;
+  VideoItem *v;
+  if (item < 0 || video_count >= VIDEO_MAX) return 0;
+  for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); ++i) {
+    renderer = json_get(j, item, kinds[i]);
+    if (renderer >= 0) break;
+  }
+  if (renderer < 0) {
+    int rich = json_get(j, item, "richItemRenderer");
+    int content = json_get(j, rich, "content");
+    for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); ++i) {
+      renderer = json_get(j, content, kinds[i]);
+      if (renderer >= 0) break;
+    }
+  }
+  if (renderer < 0) return 0;
+  v = &videos[video_count];
+  memset(v, 0, sizeof(*v));
+  token_text(j, renderer, "videoId", v->id, sizeof(v->id));
+  if (!v->id[0]) token_text(j, renderer, "contentId", v->id, sizeof(v->id));
+  if (!v->id[0]) {
+    endpoint = json_get(j, renderer, "navigationEndpoint");
+    watch = json_get(j, endpoint, "watchEndpoint");
+    token_text(j, watch, "videoId", v->id, sizeof(v->id));
+    if (!v->id[0]) {
+      int command = json_get(j, endpoint, "innertubeCommand");
+      watch = json_get(j, command, "watchEndpoint");
+      token_text(j, watch, "videoId", v->id, sizeof(v->id));
+    }
+  }
+  t = json_get(j, renderer, "title");
+  token_object_text(j, t, v->title, sizeof(v->title));
+  if (!v->title[0]) {
+    t = json_get(j, renderer, "headline");
+    token_object_text(j, t, v->title, sizeof(v->title));
+  }
+  t = json_get(j, renderer, "shortBylineText");
+  if (t < 0) t = json_get(j, renderer, "ownerText");
+  if (t < 0) t = json_get(j, renderer, "longBylineText");
+  token_object_text(j, t, v->author, sizeof(v->author));
+  t = json_get(j, renderer, "shortViewCountText");
+  if (t < 0) t = json_get(j, renderer, "viewCountText");
+  token_object_text(j, t, v->views, sizeof(v->views));
+  t = json_get(j, renderer, "lengthText");
+  token_object_text(j, t, v->duration, sizeof(v->duration));
+  thumbs = json_get(j, renderer, "thumbnail");
+  thumbs = json_get(j, thumbs, "thumbnails");
+  thumb_count = (int)json_count(j, thumbs);
+  if (thumb_count > 0) {
+    thumb = json_at(j, thumbs, (uint32_t)(thumb_count - 1));
+    token_text(j, thumb, "url", v->thumb_url, sizeof(v->thumb_url));
+  }
+  t = json_get(j, renderer, "ownerText");
+  if (t < 0) t = json_get(j, renderer, "shortBylineText");
+  if (t >= 0) {
+    int runs = json_get(j, t, "runs");
+    int first = json_at(j, runs, 0);
+    int nav = json_get(j, first, "navigationEndpoint");
+    int browse = json_get(j, nav, "browseEndpoint");
+    token_text(j, browse, "browseId", v->channel_id, sizeof(v->channel_id));
+  }
+  if (!v->id[0] || !v->title[0]) return 0;
+  ++video_count;
+  return 1;
+}
 static int parse_innertube_search(HttpResponse *r) {
   Json j;
   JsonTok *tok = (JsonTok *)malloc(sizeof(JsonTok) * JSON_TOKENS);
@@ -125,58 +197,36 @@ static int parse_innertube_search(HttpResponse *r) {
   for (i = 0; i < count && video_count < VIDEO_MAX; ++i) {
     int section = json_at(&j, sections, (uint32_t)i);
     int items = json_get(&j, section, "itemSectionRenderer");
+    int grid = json_get(&j, section, "gridShelfViewModel");
+    int cards = json_get(&j, section, "horizontalCardListRenderer");
     int n, k;
-    if (items < 0) continue;
-    items = json_get(&j, items, "contents");
-    n = (int)json_count(&j, items);
-    for (k = 0; k < n && video_count < VIDEO_MAX; ++k) {
-      int item = json_at(&j, items, (uint32_t)k);
-      int renderer = json_get(&j, item, "videoRenderer");
-      int t, thumbs, thumb, thumb_count;
-      VideoItem *v;
-      if (renderer < 0) renderer = json_get(&j, item, "compactVideoRenderer");
-      if (renderer < 0) renderer = json_get(&j, item, "videoWithContextRenderer");
-      if (renderer < 0) continue;
-      v = &videos[video_count];
-      memset(v, 0, sizeof(*v));
-      token_text(&j, renderer, "videoId", v->id, sizeof(v->id));
-      t = json_get(&j, renderer, "title");
-      token_object_text(&j, t, v->title, sizeof(v->title));
-      t = json_get(&j, renderer, "shortBylineText");
-      if (t < 0) t = json_get(&j, renderer, "ownerText");
-      if (t < 0) t = json_get(&j, renderer, "longBylineText");
-      token_object_text(&j, t, v->author, sizeof(v->author));
-      t = json_get(&j, renderer, "shortViewCountText");
-      if (t < 0) t = json_get(&j, renderer, "viewCountText");
-      token_object_text(&j, t, v->views, sizeof(v->views));
-      t = json_get(&j, renderer, "lengthText");
-      token_object_text(&j, t, v->duration, sizeof(v->duration));
-      thumbs = json_get(&j, renderer, "thumbnail");
-      thumbs = json_get(&j, thumbs, "thumbnails");
-      thumb_count = (int)json_count(&j, thumbs);
-      if (thumb_count > 0) {
-        thumb = json_at(&j, thumbs, (uint32_t)(thumb_count - 1));
-        token_text(&j, thumb, "url", v->thumb_url, sizeof(v->thumb_url));
-      }
-      /* Channel IDs are used by the local subscription list. */
-      t = json_get(&j, renderer, "ownerText");
-      if (t < 0) t = json_get(&j, renderer, "shortBylineText");
-      if (t >= 0) {
-        int runs = json_get(&j, t, "runs");
-        int first = json_at(&j, runs, 0);
-        int nav = json_get(&j, first, "navigationEndpoint");
-        int browse = json_get(&j, nav, "browseEndpoint");
-        token_text(&j, browse, "browseId", v->channel_id, sizeof(v->channel_id));
-      }
-      if (!v->id[0] || !v->title[0]) continue;
-      ++video_count;
-      ++added;
+    if (items >= 0) {
+      items = json_get(&j, items, "contents");
+      n = (int)json_count(&j, items);
+      for (k = 0; k < n && video_count < VIDEO_MAX; ++k)
+        added += parse_innertube_result_item(&j, json_at(&j, items, (uint32_t)k));
     }
+    if (grid >= 0) {
+      int grid_items = json_get(&j, grid, "items");
+      n = (int)json_count(&j, grid_items);
+      for (k = 0; k < n && video_count < VIDEO_MAX; ++k)
+        added += parse_innertube_result_item(&j, json_at(&j, grid_items, (uint32_t)k));
+    }
+    if (cards >= 0) {
+      int card_items = json_get(&j, cards, "cards");
+      n = (int)json_count(&j, card_items);
+      for (k = 0; k < n && video_count < VIDEO_MAX; ++k)
+        added += parse_innertube_result_item(&j, json_at(&j, card_items, (uint32_t)k));
+    }
+    /* Some MWEB responses put a renderer directly in the section. */
+    if (items < 0 && grid < 0 && cards < 0)
+      added += parse_innertube_result_item(&j, section);
   }
   free(tok);
   selected = 0;
   return added;
 }
+
 static int youtube_search(const char *query) {
   static const char endpoint[] = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
   static const char prefix[] = "{\"context\":{\"client\":{\"hl\":\"en\",\"gl\":\"US\",\"clientName\":\"MWEB\",\"clientVersion\":\"2.20241202.07.00\"}},\"query\":\"";
