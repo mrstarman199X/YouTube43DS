@@ -119,11 +119,28 @@ static int parse_innertube_result_item(const Json *j, int item) {
     if (renderer >= 0) break;
   }
   if (renderer < 0) {
-    int rich = json_get(j, item, "richItemRenderer");
-    int content = json_get(j, rich, "content");
-    for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); ++i) {
-      renderer = json_get(j, content, kinds[i]);
-      if (renderer >= 0) break;
+    /* Search responses wrap the same video/movie/episode renderers in
+     * different containers depending on client and result category. */
+    static const char *const wrappers[] = {
+      "richItemRenderer", "cardRenderer", "videoCardRenderer",
+      "lockupViewModel"
+    };
+    for (int w = 0; w < (int)(sizeof(wrappers) / sizeof(wrappers[0])) && renderer < 0; ++w) {
+      int wrapper = json_get(j, item, wrappers[w]);
+      static const char *const children[] = { "content", "contents", "metadata" };
+      for (int c = 0; c < (int)(sizeof(children) / sizeof(children[0])) && renderer < 0; ++c) {
+        int child = json_get(j, wrapper, children[c]);
+        for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); ++i) {
+          renderer = json_get(j, child, kinds[i]);
+          if (renderer >= 0) break;
+        }
+      }
+      if (renderer < 0 && wrapper >= 0) {
+        for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); ++i) {
+          renderer = json_get(j, wrapper, kinds[i]);
+          if (renderer >= 0) break;
+        }
+      }
     }
   }
   if (renderer < 0) return 0;
@@ -191,6 +208,18 @@ static int parse_innertube_search(HttpResponse *r) {
     two = json_get(&j, two, "primaryContents");
     two = json_get(&j, two, "sectionListRenderer");
     sections = json_get(&j, two, "contents");
+  }
+  /* MWEB and newer YouTube responses may put search results inside a
+   * tabbedSearchResultsRenderer instead of the legacy sectionList root. */
+  if (sections < 0) {
+    int contents = json_get(&j, 0, "contents");
+    int tabbed = json_get(&j, contents, "tabbedSearchResultsRenderer");
+    int tabs = json_get(&j, tabbed, "tabs");
+    int tab = json_at(&j, tabs, 0);
+    int tab_renderer = json_get(&j, tab, "tabRenderer");
+    int content = json_get(&j, tab_renderer, "content");
+    int section_list = json_get(&j, content, "sectionListRenderer");
+    sections = json_get(&j, section_list, "contents");
   }
   count = (int)json_count(&j, sections);
   video_count = 0;
