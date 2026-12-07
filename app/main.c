@@ -77,6 +77,128 @@ static void token_text(const Json *j, int obj, const char *key, char *out, uint3
   if (t >= 0) json_text(j, t, out, cap);
   else if (cap) out[0] = 0;
 }
+
+/* Search YouTube's own MWEB Innertube endpoint first. Invidious search
+ * omits some YouTube catalogue surfaces and can return a narrower set of
+ * results; FourthTube uses this same MWEB client family. */
+static void token_object_text(const Json *j, int obj, char *out, uint32_t cap) {
+  int t, runs, i, n;
+  uint32_t used = 0;
+  if (!cap) return;
+  out[0] = 0;
+  if (obj < 0) return;
+  t = json_get(j, obj, "simpleText");
+  if (t >= 0) { json_text(j, t, out, cap); return; }
+  runs = json_get(j, obj, "runs");
+  n = (int)json_count(j, runs);
+  for (i = 0; i < n && used + 1 < cap; ++i) {
+    char part[256];
+    int run = json_at(j, runs, (uint32_t)i);
+    token_text(j, run, "text", part, sizeof(part));
+    if (part[0]) {
+      size_t take = strlen(part);
+      if (take > cap - used - 1) take = cap - used - 1;
+      memcpy(out + used, part, take);
+      used += (uint32_t)take;
+      out[used] = 0;
+    }
+  }
+}
+static int parse_innertube_search(HttpResponse *r) {
+  Json j;
+  JsonTok *tok = (JsonTok *)malloc(sizeof(JsonTok) * JSON_TOKENS);
+  int sections, count, i, added = 0;
+  if (!tok) return 0;
+  if (!parse_json(r, &j, tok)) { free(tok); return 0; }
+  sections = json_get(&j, 0, "contents");
+  sections = json_get(&j, sections, "sectionListRenderer");
+  sections = json_get(&j, sections, "contents");
+  if (sections < 0) {
+    int two = json_get(&j, 0, "contents");
+    two = json_get(&j, two, "twoColumnSearchResultsRenderer");
+    two = json_get(&j, two, "primaryContents");
+    two = json_get(&j, two, "sectionListRenderer");
+    sections = json_get(&j, two, "contents");
+  }
+  count = (int)json_count(&j, sections);
+  video_count = 0;
+  for (i = 0; i < count && video_count < VIDEO_MAX; ++i) {
+    int section = json_at(&j, sections, (uint32_t)i);
+    int items = json_get(&j, section, "itemSectionRenderer");
+    int n, k;
+    if (items < 0) continue;
+    items = json_get(&j, items, "contents");
+    n = (int)json_count(&j, items);
+    for (k = 0; k < n && video_count < VIDEO_MAX; ++k) {
+      int item = json_at(&j, items, (uint32_t)k);
+      int renderer = json_get(&j, item, "videoRenderer");
+      int t, thumbs, thumb, thumb_count;
+      VideoItem *v;
+      if (renderer < 0) renderer = json_get(&j, item, "compactVideoRenderer");
+      if (renderer < 0) renderer = json_get(&j, item, "videoWithContextRenderer");
+      if (renderer < 0) continue;
+      v = &videos[video_count];
+      memset(v, 0, sizeof(*v));
+      token_text(&j, renderer, "videoId", v->id, sizeof(v->id));
+      t = json_get(&j, renderer, "title");
+      token_object_text(&j, t, v->title, sizeof(v->title));
+      t = json_get(&j, renderer, "shortBylineText");
+      if (t < 0) t = json_get(&j, renderer, "ownerText");
+      if (t < 0) t = json_get(&j, renderer, "longBylineText");
+      token_object_text(&j, t, v->author, sizeof(v->author));
+      t = json_get(&j, renderer, "shortViewCountText");
+      if (t < 0) t = json_get(&j, renderer, "viewCountText");
+      token_object_text(&j, t, v->views, sizeof(v->views));
+      t = json_get(&j, renderer, "lengthText");
+      token_object_text(&j, t, v->duration, sizeof(v->duration));
+      thumbs = json_get(&j, renderer, "thumbnail");
+      thumbs = json_get(&j, thumbs, "thumbnails");
+      thumb_count = (int)json_count(&j, thumbs);
+      if (thumb_count > 0) {
+        thumb = json_at(&j, thumbs, (uint32_t)(thumb_count - 1));
+        token_text(&j, thumb, "url", v->thumb_url, sizeof(v->thumb_url));
+      }
+      /* Channel IDs are used by the local subscription list. */
+      t = json_get(&j, renderer, "ownerText");
+      if (t < 0) t = json_get(&j, renderer, "shortBylineText");
+      if (t >= 0) {
+        int runs = json_get(&j, t, "runs");
+        int first = json_at(&j, runs, 0);
+        int nav = json_get(&j, first, "navigationEndpoint");
+        int browse = json_get(&j, nav, "browseEndpoint");
+        token_text(&j, browse, "browseId", v->channel_id, sizeof(v->channel_id));
+      }
+      if (!v->id[0] || !v->title[0]) continue;
+      ++video_count;
+      ++added;
+    }
+  }
+  free(tok);
+  selected = 0;
+  return added;
+}
+static int youtube_search(const char *query) {
+  static const char endpoint[] = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
+  static const char prefix[] = "{\"context\":{\"client\":{\"hl\":\"en\",\"gl\":\"US\",\"clientName\":\"MWEB\",\"clientVersion\":\"2.20241202.07.00\"}},\"query\":\"";
+  char body[640];
+  size_t used = sizeof(prefix) - 1, i;
+  HttpResponse *r;
+  memcpy(body, prefix, used);
+  for (i = 0; query[i] && used + 8 < sizeof(body) - 3; ++i) {
+    unsigned char c = (unsigned char)query[i];
+    if (c == '"' || c == '\\\\') { body[used++] = '\\\\'; body[used++] = (char)c; }
+    else if (c < 0x20) continue;
+    else body[used++] = (char)c;
+  }
+  body[used++] = '"'; body[used++] = '}';
+  body[used] = 0;
+  r = http_post(endpoint, "application/json", body, used);
+  if (!r) return 0;
+  i = (size_t)parse_innertube_search(r);
+  http_free(r);
+  return (int)i;
+}
+
 static int api_request(const char *path, HttpResponse **out) {
   int i, start = 0, attempted = 0;
   uint32_t now = sys_millis();
@@ -294,20 +416,34 @@ static void load_list(int search) {
     loading = 0; page = PAGE_ERROR; return;
   }
   if (search) {
-    http_url_encode(encoded, sizeof(encoded), search_text);
-    snprintf(path, sizeof(path), "/api/v1/search?q=%s&type=video&sort=relevance&region=US", encoded);
+    /* Use YouTube's MWEB search catalogue first so movie/TV uploads and
+     * ordinary long-form videos are not lost behind an instance's narrower
+     * Invidious index. Fall back to the multi-instance Invidious path. */
+    if (!youtube_search(search_text)) {
+      http_url_encode(encoded, sizeof(encoded), search_text);
+      snprintf(path, sizeof(path), "/api/v1/search?q=%s&type=video&sort=relevance&region=US", encoded);
+      if (!api_request(path, &r)) {
+        snprintf(error_text, sizeof(error_text), "YouTube search and all fallback servers failed.");
+        loading = 0; page = PAGE_ERROR; return;
+      }
+      if (!parse_video_list(r)) {
+        snprintf(error_text, sizeof(error_text), "Neither YouTube nor the fallback service returned usable results.");
+        http_free(r); loading = 0; page = PAGE_ERROR; return;
+      }
+      http_free(r);
+    }
   } else {
     snprintf(path, sizeof(path), "/api/v1/trending?region=US&type=default");
+    if (!api_request(path, &r)) {
+      snprintf(error_text, sizeof(error_text), "No Invidious server answered. Check Wi-Fi and try again.");
+      loading = 0; page = PAGE_ERROR; return;
+    }
+    if (!parse_video_list(r)) {
+      snprintf(error_text, sizeof(error_text), "The video service returned no usable results.");
+      http_free(r); loading = 0; page = PAGE_ERROR; return;
+    }
+    http_free(r);
   }
-  if (!api_request(path, &r)) {
-    snprintf(error_text, sizeof(error_text), "No Invidious server answered. Check Wi-Fi and try again.");
-    loading = 0; page = PAGE_ERROR; return;
-  }
-  if (!parse_video_list(r)) {
-    snprintf(error_text, sizeof(error_text), "The video service returned no usable results.");
-    http_free(r); loading = 0; page = PAGE_ERROR; return;
-  }
-  http_free(r);
   results_loaded = 1;
   channel_feed_id[0] = 0;
   page = search ? PAGE_SEARCH : PAGE_HOME;
