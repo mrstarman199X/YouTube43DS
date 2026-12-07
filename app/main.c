@@ -228,7 +228,7 @@ static int parse_innertube_search(HttpResponse *r) {
 }
 
 static int youtube_search(const char *query) {
-  static const char endpoint[] = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
+  static const char endpoint[] = "https://m.youtube.com/youtubei/v1/search?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false";
   static const char prefix[] = "{\"context\":{\"client\":{\"hl\":\"en\",\"gl\":\"US\",\"clientName\":\"MWEB\",\"clientVersion\":\"2.20241202.07.00\"}},\"query\":\"";
   char body[640];
   size_t used = sizeof(prefix) - 1, i;
